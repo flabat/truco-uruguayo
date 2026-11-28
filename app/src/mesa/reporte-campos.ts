@@ -18,7 +18,8 @@ export function camposDelReporte(partida: Partida | PartidaTercetos, vuelta: num
   const fase = presentando || voz != null ? "presentacion" : partida.vista.resultado ? "resultado" : "jugada";
   const campos: Record<string, string> = {
     mano: String(partida.manoNumero),
-    posicion: String(posicion),
+    posicion: String(partida.posicionesDeReporte?.[posicion] ?? posicion),
+    ...(partida.accionesPublicas && { coordenadas: "publicas-v1" }),
     ...(partida.versionSenas === versionSenasPie && { indicaciones: String(partida.indicaciones?.length ?? 0) }),
     vuelta: String(vuelta),
     puntos: partida.puntos.join("-"),

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PoolClient } from "pg";
-import { prepararReporte, type CursorReporte } from "../../api/reporte-contexto.ts";
+import { iniciarOnline, marcadorOnline, type AccionOnline, type EstadoOnline } from "@eltruco/motor/mesa-online.ts";
+import { esRepartoOnline } from "@eltruco/motor/reparto.ts";
+import { dueloFlor } from "../fixtures/duelo-mazo.ts";
+import pico from "../fixtures/pico-tercetos-v2.json" with { type: "json" };
+import { repartida, tras } from "./fixtures/audio-publico.ts";
+import { posicionDeReporte, prepararReporte, type CursorReporte } from "../../api/reporte-contexto.ts";
 
 const mesa = "00000000-0000-4000-8000-000000000001";
 const reporte = "12345678-1234-4000-8000-abcdef123456";
@@ -157,4 +162,46 @@ test("dos indicaciones antes de la misma carta conservan el orden y la secuencia
     assert.equal(texto.includes("A4 le dijo a A2 «Jugá el 4 de la muestra»"), cantidad === 2);
   }
   assert.equal(await pantalla(3), null);
+});
+
+/** La consulta de traducción sólo toma de cada decisión lo que hace falta para ubicar el cuadro público. */
+function filaParaCursor(estado: EstadoOnline, acciones: readonly AccionOnline[]) {
+  const { puntosInicio, mano: { reparto } } = estado;
+  return { puntos_inicio: puntosInicio, responden_sin_flor: reparto.respondenSinFlor ?? null, indicaciones: [],
+    acciones: acciones.map(accion => {
+      estado = tras(estado, accion);
+      return { tipo: accion.tipo, asiento: accion.asiento, puntos: marcadorOnline(estado) };
+    }) };
+}
+
+test("el formulario nuevo ubica la carta posterior al pase privado y el anterior conserva su posición cruda", async () => {
+  const fila = filaParaCursor(iniciarOnline(dueloFlor.reparto), dueloFlor.acciones);
+  const carta = { ...cursor, posicion: 2, puntos: fila.acciones[2].puntos.join("-") };
+  assert.equal(await posicionDeReporte(lectura(fila).db, mesa, { ...carta, coordenadas: "publicas-v1" }), 3);
+  const vieja = lectura(null);
+  assert.equal(await posicionDeReporte(vieja.db, mesa, carta), 2);
+  assert.deepEqual(vieja.parametros, []);
+
+  const publicada = filaParaCursor(iniciarOnline({ ...dueloFlor.reparto, reglaFlor: "inmediata-v2",
+    respondenSinFlor: [1] }), dueloFlor.acciones);
+  assert.equal(await posicionDeReporte(lectura(publicada).db, mesa, { ...carta, coordenadas: "publicas-v1" }), 2,
+    "el Yo no canto pronunciado ocupa su posición pública");
+  assert.equal(await posicionDeReporte(lectura(fila).db, mesa, { ...carta, coordenadas: "publicas-v1", posicion: 8 }), null);
+});
+
+test("un reporte antes y después del envido tardío usa la misma posición pública y su propio tanteador", async () => {
+  const fila = filaParaCursor(repartida, [{ tipo: "envido", asiento: 1 }, { tipo: "quiero", asiento: 2 },
+    { tipo: "paso-flor", asiento: 3 }, { tipo: "paso-flor", asiento: 0 }]);
+  const querido = { ...cursor, coordenadas: "publicas-v1", posicion: 2 } as const;
+  assert.equal(await posicionDeReporte(lectura(fila).db, mesa, { ...querido, puntos: "0-0" }), 2);
+  assert.equal(await posicionDeReporte(lectura(fila).db, mesa, { ...querido, puntos: "0-2" }), 4);
+});
+
+test("la posición pública del segundo duelo cuenta sólo los actos pronunciados del primero", async () => {
+  const reparto: unknown = pico.reparto;
+  assert.ok(esRepartoOnline(reparto));
+  const fila = filaParaCursor(iniciarOnline(reparto, [12, 11], pico.meta, pico.numero),
+    [{ tipo: "mazo", asiento: 5 }, { tipo: "paso-flor", asiento: 2 }, { tipo: "flor", asiento: 0 }]);
+  assert.equal(await posicionDeReporte(lectura(fila).db, mesa,
+    { ...cursor, mano: pico.numero, duelo: 2, coordenadas: "publicas-v1", posicion: 2, puntos: "13-11" }), 3);
 });

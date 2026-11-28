@@ -1,6 +1,6 @@
 import { abandonarMesa, consecuenciaDesactualizada, type ConsecuenciaAbandono } from "@eltruco/cliente/abandono.ts";
 import { ErrorMesa, mensajeDe } from "@eltruco/cliente/cliente.ts";
-import type { MesaRetomable } from "@eltruco/cliente/salon.ts";
+import { nombreDeModo, type MesaRetomable } from "@eltruco/cliente/salon.ts";
 import { router, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -14,7 +14,6 @@ import { rutaDe } from "./enlaces.ts";
 import { estadoDeMiMesa, limiteResumen, misMesasVisibles } from "./mis-mesas.ts";
 import { useConsulta } from "./useConsulta.ts";
 
-const modalidades = { "1v1": "Duelo", "2v2": "Parejas", "3v3": "Tercetos" };
 const fechaLocal = new Intl.DateTimeFormat("es-UY", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 });
@@ -32,7 +31,7 @@ function FilaMesa({ mesa, unica, numero, alAbandonar }: {
   const compania = participantes.length ? "con " + participantes.join(", ") : "solo vos";
   const estado = estadoDeMiMesa(mesa);
   const fecha = ultimaActividad ? fechaLocal.format(new Date(ultimaActividad)) : null;
-  const descripcion = `${modalidades[modo]} a ${meta} tantos, ${compania}`;
+  const descripcion = `${nombreDeModo[modo]} a ${meta} tantos, ${compania}`;
   const etiqueta = `Continuar mesa ${numero}, ${descripcion}, ${estado}`
     + (teToca ? ", te toca" : "")
     + (fecha ? ", última actividad " + fecha : "");
@@ -40,7 +39,7 @@ function FilaMesa({ mesa, unica, numero, alAbandonar }: {
     <View role="listitem" testID={"mi-mesa-" + id} style={estilos.fila}>
       <View style={estilos.detalles}>
         <View style={estilos.encabezado}>
-          <Text role="heading" aria-level={3} style={estilos.titulo}>{modalidades[modo]} · A {meta} tantos</Text>
+          <Text role="heading" aria-level={3} style={estilos.titulo}>{nombreDeModo[modo]} · A {meta} tantos</Text>
           {teToca ? <Pildora clara>Te toca</Pildora> : null}
         </View>
         <Text style={estilos.texto}>{participantes.length ? participantes.join(" · ") : "Solo vos"}</Text>

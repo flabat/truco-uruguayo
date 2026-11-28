@@ -75,12 +75,12 @@ export function efectosDe(e: Evento): Efectos {
       return e.paraMi && frase?.tipo !== "tantos" ? { vibracion: "aviso", ...voz } : voz;
     }
     case "frase":
-      return e.paraMi ? { vibracion: "liviano", voz: { asiento: e.emisor, frase: { tipo: "pie", frase: e.pie } } } : {};
+      return { ...(e.paraMi && { vibracion: "liviano" }), voz: { asiento: e.emisor, frase: { tipo: "pie", frase: e.pie } } };
     case "vuelta":
       return e.nuestra ? { vibracion: "liviano" } : {};
     case "cobro":
       return e.nuestro ? { vibracion: "exito", efecto: { nombre: "ficha" } } : { efecto: { nombre: "ficha" } };
     case "chico":
-      return e.nuestro ? { vibracion: "exito", efecto: { nombre: "festejo" } } : {};
+      return e.nuestro || e.espectador ? { ...(e.nuestro && { vibracion: "exito" }), efecto: { nombre: "festejo" } } : {};
   }
 }

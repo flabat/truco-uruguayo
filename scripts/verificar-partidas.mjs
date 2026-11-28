@@ -100,6 +100,8 @@ async function probarReporte(mesa) {
   assert.equal((await enviar()).status, 403);
   await pool.query("INSERT INTO juego.reporteros (jugador) VALUES ($1)", [jugadores[0]]);
   assert.equal(await permiso(), true);
+  assert.equal((await enviar({ ...cursor, coordenadas: "desconocidas" })).status, 400);
+  assert.equal((await enviar({ ...cursor, coordenadas: "publicas-v1" })).status, 303);
   assert.equal((await enviar(cursor, cookie, "https://otro.example")).status, 403);
   assert.equal((await enviar(cursor, cookie, web.origin, api + "/mesas/" + randomUUID() + "/reportes")).status, 404);
   assert.equal((await enviar({ ...cursor, posicion: "9999" })).status, 409);

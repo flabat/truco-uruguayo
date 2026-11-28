@@ -10,6 +10,7 @@ import {
 import { crearEventos } from "./eventos.ts";
 import { volverAlSalon } from "./salir.ts";
 import { useColaDePresentacion } from "./useCola.ts";
+import { useMesaVisible } from "./useMesaVisible.ts";
 import { useEfectos } from "./useEfectos.ts";
 import { usePreferencias } from "./usePreferencias.ts";
 import { HojaMano } from "./vistas/HojaMano.tsx";
@@ -27,10 +28,20 @@ const acciones: AccionesMesa = {
 /** Mirar una mesa del salón con la misma mesa del jugador, sin mano, sin Cantos y sin señas. */
 export function Visor({ id }: { id: string }) {
   const ruta = "/api/salon/mesas/" + encodeURIComponent(id);
-  const { datos, estado, reconexion, reintentar } = useConsulta<MesaObservada>(ruta, 2000);
+  const consulta = useConsulta<MesaObservada>(ruta, 2000);
+  const visible = useMesaVisible();
+  if (!visible) return null;
+  // Al suspender conservamos la lectura condicional; sus pasos pendientes dejan de pertenecer a la pantalla.
+  return <PresentacionDelVisor key={id + ":" + consulta.reconexion + ":" + consulta.estado} ruta={ruta} consulta={consulta} />;
+}
+
+function PresentacionDelVisor({ ruta, consulta }: {
+  ruta: string; consulta: ReturnType<typeof useConsulta<MesaObservada>>;
+}) {
+  const { datos, estado, reconexion, reintentar } = consulta;
   const { preferencias, cargadas, cambiar, reducirMovimiento, liviano } = usePreferencias();
   const [eventos] = useState(crearEventos);
-  useEfectos(eventos, cargadas && preferencias.hapticos, datos?.asientos.length ?? 0);
+  useEfectos(eventos, cargadas && preferencias.hapticos, datos?.asientos.length ?? 0, estado === "listo", reconexion);
   // La cola compara por identidad: la versión se arma una vez por lectura.
   const recibida = useMemo(() => datos ? versionarObservada(datos) : undefined, [datos]);
   const nombre = useCallback((asiento: number) => datos?.asientos[asiento]?.nombre ?? "", [datos]);
@@ -38,7 +49,7 @@ export function Visor({ id }: { id: string }) {
   const [guardado, guardar] = useState(seguimientoInicial);
   const seguimiento = seguirConsulta(guardado, estado, datos?.manoNumero);
   if (seguimiento !== guardado) guardar(seguimiento);
-  const { partida, voz } = useColaDePresentacion(recibida, false, reconexion + seguimiento.reconexion, pasosDelEspectador,
+  const { partida, presentando, cierrePresentado, voz } = useColaDePresentacion(recibida, false, reconexion + seguimiento.reconexion, pasosDelEspectador,
     { liviano, alEvento: eventos.emitir, miAsiento: null, nombre });
 
   if (estado === "cargando" && !datos) return <Cargando />;
@@ -53,7 +64,7 @@ export function Visor({ id }: { id: string }) {
   }
 
   const mesa = partida.mesa;
-  const visible = mesaDeEspectador(mesa, { voz });
+  const visible = mesaDeEspectador(mesa, { voz, presentando, cierrePresentado });
   const hojas = datosDelEspectador(mesa, visible);
   const extra = {
     mano: <HojaMano datos={hojas} />,

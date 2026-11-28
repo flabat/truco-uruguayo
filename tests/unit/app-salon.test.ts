@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
-import { participantesMesa, type MesaRetomable } from "@eltruco/cliente/salon.ts";
+import { nombreDeModo, participantesMesa, type MesaRetomable } from "@eltruco/cliente/salon.ts";
 import { directorioVigente } from "../../app/src/salon/actividad.ts";
 import { cuerpoDeMesaNueva, modalidadesOfrecidas, textoDeMeta } from "../../app/src/salon/mesa-nueva.ts";
 import { destinoDeEnlace, destinoPendiente, enlaceParaCompartir, rutaDe, tokenDeInvitacion } from "../../app/src/salon/enlaces.ts";
@@ -11,6 +11,10 @@ import { crearConsulta, type Lectura, type VistaConsulta } from "../../app/src/s
 import { compartirInvitacion } from "../../app/src/salon/compartir.ts";
 
 const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+test("el salón identifica las modalidades de ambos contratos públicos", () => {
+  assert.deepEqual(nombreDeModo, { "1v1": "Duelo", "2v2": "Parejas", "3v3": "Tercetos" });
+});
 
 test("el salón compartido describe a los participantes", () => {
   assert.equal(participantesMesa({ origen: "exhibicion", humanos: 0, computadoras: 4 }), "Exhibición · Solo computadoras");

@@ -388,6 +388,7 @@ async function probarDueloComputadora(pin) {
 async function probarDueloHumano() {
   const a = await jugador("a"), b = await jugador("b");
   const m = await mesa("1v1", a, [a, b], { meta: 12 });
+  await pool.query("UPDATE juego.mesas SET publica=true WHERE id=$1", [m.id]);
   // La sala ya está llena; el primer reparto después de abrir la confirmación cambia su consecuencia.
   const antes = (await miMesa(a, m.id)).consecuenciaAbandono;
   assert.equal(antes, "cancelar-sala");
@@ -419,6 +420,14 @@ async function probarDueloHumano() {
   const deB = await servicio.leer(m.id, b.id);
   assert.equal(deB.ganadorPartida, 1);
   assert.deepEqual(deB.cierreAbandono, { asiento: 0, nombre: a.nombre, motivo: "abandonada", ganador: 1 });
+  const espectador = await jugador("lector");
+  const respuesta = await fetch(base + "/api/salon/mesas/" + m.id, { headers: { Cookie: espectador.cookie } });
+  assert.equal(respuesta.status, 200);
+  const publica = await respuesta.json();
+  assert.equal(publica.estado, "terminada");
+  assert.deepEqual(publica.cierreChico, { ganador: 1, salida: { asiento: 0, motivo: "abandonada" } });
+  assert.deepEqual(publica.puntos, deB.puntos);
+  assert.ok(!JSON.stringify(publica).includes(a.nombre));
   assert.equal(deB.contexto.fase, "chico-terminado");
   assert.deepEqual(deB.vista.legales, []);
   assert.deepEqual(deB.puntos, inicial.puntos);

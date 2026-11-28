@@ -132,7 +132,7 @@ async function probarFilasYRefrescos(p, jugadorId) {
   await expect(ultima).toContainText(/gana el equipo rival/i);
   await expect(ultima).toContainText("Abandonada en tu historial");
   if (process.env.TRUCO_MEDICIONES) {
-    await p.screenshot({ path: join(process.env.TRUCO_MEDICIONES, "salon-abandonar-tercetos.png") });
+    await p.screenshot({ path: join(process.env.TRUCO_MEDICIONES, `salon-abandonar-tercetos-${p.viewportSize().width}.png`) });
   }
   await boton(ultima, "Abandonar").click();
   await expect(ultima).toHaveCount(0);
@@ -160,5 +160,15 @@ async function probarFilasYRefrescos(p, jugadorId) {
 /** Clara sigue en su salón después de cambiar de cuenta desde otra pestaña. */
 export async function probarAbandonoDesdeElSalon(p, jugadorId, sala, dueloAjeno) {
   await probarAnfitriona(p, jugadorId, sala, dueloAjeno);
-  await probarFilasYRefrescos(p, jugadorId);
+  const browser = p.context().browser();
+  const storageState = await p.context().storageState();
+  const baseURL = new URL(p.url()).origin;
+  for (const viewport of [{ width: 375, height: 760 }, { width: 1280, height: 800 }]) {
+    const pagina = await browser.newPage({ baseURL, storageState, viewport });
+    try {
+      await probarFilasYRefrescos(pagina, jugadorId);
+    } finally {
+      await pagina.close();
+    }
+  }
 }

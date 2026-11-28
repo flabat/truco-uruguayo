@@ -1,43 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registrarSonido, sonido } from "../../app/src/mesa/sonido.ts";
+import { abrirSonido, precargarVoces, registrarSonido, sonidoDelReparto } from "../../app/src/mesa/sonido.ts";
 import { crearEventos } from "../../app/src/mesa/eventos.ts";
 
-function doble() {
-  const llamadas: string[] = [];
-  return {
-    llamadas,
-    s: {
-      reproducirVoz: (a: number, f: unknown) => { llamadas.push(`voz:${a}:${JSON.stringify(f)}`); },
-      reproducirEfecto: (n: string, o?: { volumen?: number }) => { llamadas.push("efecto:" + n + (o ? "@" + o.volumen : "")); },
-      precargar: async (asientos: readonly number[]) => { llamadas.push("precargar:" + asientos.join(",")); },
-    },
-  };
-}
-
-test("sin sonido registrado no pasa nada", async () => {
+test("sin servicio no suenan las acciones o repartos y se puede precargar", async () => {
   registrarSonido(null);
-  assert.doesNotThrow(() => {
-    sonido.reproducirEfecto("ficha");
-    sonido.reproducirVoz(0, { tipo: "canto", canto: "truco" });
-  });
-  await sonido.precargar([0, 1]);
+  const eventos = crearEventos();
+  const audio = abrirSonido(eventos);
+  audio.reproducirEfecto("ficha");
+  audio.reproducirVoz(0, { tipo: "canto", canto: "truco" });
+  sonidoDelReparto(eventos, [0, 100])();
+  audio.cerrar();
+  await precargarVoces([0, 1]);
 });
 
-test("registrado delega voces, efectos con volumen y precarga; desregistrar corta", async () => {
-  const { llamadas, s } = doble();
-  registrarSonido(s);
-  sonido.reproducirEfecto("naipe", { volumen: 0.5 });
-  sonido.reproducirVoz(2, { tipo: "pie", frase: "veni" });
-  await sonido.precargar([0, 1, 2]);
+test("el reparto usa el canal de la misma mesa que su carta y su voz", async () => {
+  const llamadas: string[] = [];
+  registrarSonido({
+    abrirMesa: () => ({
+      reproducirVoz: (a, f) => { llamadas.push(`voz:${a}:${JSON.stringify(f)}`); },
+      reproducirEfecto: (n, o) => { llamadas.push("efecto:" + n + "@" + o?.volumen); },
+      programarReparto: salidas => { llamadas.push("reparto:" + salidas.join(",")); return () => {}; },
+      cerrar: () => { llamadas.push("cerrar"); },
+    }),
+    precargar: async asientos => { llamadas.push("precargar:" + asientos.join(",")); },
+  });
+  const eventos = crearEventos();
+  const audio = abrirSonido(eventos);
+  audio.reproducirEfecto("naipe", { volumen: 0.5 });
+  audio.reproducirVoz(2, { tipo: "pie", frase: "veni" });
+  sonidoDelReparto(crearEventos(), [80]);
+  sonidoDelReparto(eventos, [0, 95]);
+  await precargarVoces([0, 1, 2]);
+  audio.cerrar();
   registrarSonido(null);
-  sonido.reproducirEfecto("festejo");
-  assert.deepEqual(llamadas, ["efecto:naipe@0.5", 'voz:2:{"tipo":"pie","frase":"veni"}', "precargar:0,1,2"]);
+  assert.deepEqual(llamadas, ["efecto:naipe@0.5", 'voz:2:{"tipo":"pie","frase":"veni"}', "reparto:0,95", "precargar:0,1,2", "cerrar"]);
 });
 
 test("una precarga que falla no rompe la mesa", async () => {
-  registrarSonido({ ...doble().s, precargar: () => Promise.reject(new Error("sin red")) });
-  await sonido.precargar([0]);
+  registrarSonido({ abrirMesa: () => { throw Error(); }, precargar: () => Promise.reject(new Error("sin red")) });
+  await precargarVoces([0]);
   registrarSonido(null);
 });
 
