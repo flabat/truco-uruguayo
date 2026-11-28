@@ -14,13 +14,25 @@ export function tituloDeRespuesta(mesa: Mesa, vista: Pick<VistaOnline, "pendient
     ? "Responde el equipo rival" : "Responde tu equipo";
 }
 
+/** La misma razón pública de cierre en un asiento y al mirar la mesa. */
+export const motivoDelCierre = { mazo: "el retiro al mazo", vueltas: "las vueltas", rechazo: "el rechazo", envido: "el envido", flor: "la flor" };
+
+export function explicacionDelCierre(resultado: NonNullable<VistaOnline["resultado"]>, acciones: VistaOnline["acciones"],
+    asientos: readonly { nombre: string | null }[]) {
+  if (resultado.motivo === "mazo") {
+    const salida = acciones.findLast(a => a.tipo === "mazo")?.asiento;
+    const asiento = salida ?? (asientos.length === 2 ? 1 - resultado.equipo : undefined);
+    if (asiento != null && asientos[asiento]?.nombre) return asientos[asiento].nombre + " se fue al mazo.";
+  }
+  return "El cierre fue por " + motivoDelCierre[resultado.motivo] + ".";
+}
+
 export function estadoDelTurno(mesa: Mesa, partida: Partida, vista: VistaOnline) {
   const { resultado, pendiente, porDeclararFlor, turno, legales } = vista;
   const propio = mesa.asientos[mesa.miAsiento].equipo;
   if (resultado) {
     const fin = partida.contexto.fase === "chico-terminado";
     const victoria = resultado.equipo === propio;
-    const motivos = { mazo: "el retiro al mazo", vueltas: "las vueltas", rechazo: "el rechazo", envido: "el envido", flor: "la flor" };
     return {
       titulo: fin
         ? victoria
@@ -29,9 +41,7 @@ export function estadoDelTurno(mesa: Mesa, partida: Partida, vista: VistaOnline)
         : victoria
           ? "Ganaste la mano"
           : "El rival ganó la mano",
-      indicacion: resultado.motivo === "mazo"
-        ? `${mesa.asientos[1 - resultado.equipo].nombre} se fue al mazo.`
-        : `El cierre fue por ${motivos[resultado.motivo]}.`,
+      indicacion: explicacionDelCierre(resultado, vista.acciones, mesa.asientos),
     };
   }
   if (porDeclararFlor !== null) {

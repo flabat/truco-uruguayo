@@ -197,7 +197,7 @@ export function MesaPantalla({
           {geometria.espectador ? <PieDelEspectador rect={geometria.espectador} salir={acciones.salir} /> : null}
           {mesa.fin && conFin ? (
             <FinDeMano key={"fin-" + (numeroDeChico ?? 0)} fin={mesa.fin} rect={geometria.pano} limiteInferior={geometria.tira?.y ?? alto}
-              alPresionar={mesa.fin.boton === "Crear otra mesa" ? acciones.crearMesa : acciones.repartir}
+              alPresionar={mesa.fin.boton && (mesa.fin.boton === "Crear otra mesa" ? acciones.crearMesa : acciones.repartir)}
               aparicion={festejando ? { demora: festejo.juntar, duracion: festejo.cartel } : null}
               festejo={festejando && hayParticulas(chico, mesa.propio) ? (
                 <CapaFestejo cantidad={festejo.particulas} demora={festejo.juntar + festejo.cartel} duracion={festejo.duracion} />

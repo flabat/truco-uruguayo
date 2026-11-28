@@ -5,11 +5,12 @@ import { cartasPorId } from "@eltruco/cliente/cartas.ts";
 import { esCardId, type CardId } from "@eltruco/motor/cartas.ts";
 import type { AccionOnline, Cobro } from "@eltruco/motor/cantos-online.ts";
 import { resumirTantos } from "@eltruco/motor/resumen-tantos.ts";
-import { esAccionPublica } from "./tablero-espectador.ts";
+import { esAccionPublica } from "@eltruco/motor/historial-publico.ts";
 
 export interface CursorReporte {
   mano: number;
   posicion: number;
+  coordenadas?: "publicas-v1";
   vuelta: number;
   puntos: string;
   fase: "presentacion" | "jugada" | "resultado";
@@ -17,6 +18,45 @@ export interface CursorReporte {
   duelo?: number;
   voz?: number;
   indicaciones?: number;
+}
+
+interface PosicionesReporte {
+  acciones: { tipo: AccionOnline["tipo"]; asiento: number; puntos?: [number, number] | null }[];
+  responden_sin_flor: number[] | null;
+  puntos_inicio: [number, number];
+  indicaciones: Pick<IndicacionPie, "indiceAccion">[];
+}
+
+/** Traduce la posición de pantalla a la bitácora completa del reparto, incluidos los lances archivados. */
+export async function posicionDeReporte(db: PoolClient, mesa: string, cursor: CursorReporte): Promise<number | null> {
+  if (!cursor.coordenadas) return cursor.posicion;
+  const { rows: [mano] } = await db.query<PosicionesReporte>(`
+    SELECT h.reparto->'respondenSinFlor' AS responden_sin_flor, h.puntos_inicio,
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('indiceAccion', d->'indiceAccion') ORDER BY n), '[]')
+        FROM jsonb_array_elements(h.indicaciones) WITH ORDINALITY AS palabras(d,n)) AS indicaciones,
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('tipo', a->'tipo', 'asiento', a->'asiento',
+          'puntos', e.evento->'puntos') ORDER BY i), '[]')
+        FROM jsonb_array_elements(h.acciones) WITH ORDINALITY AS historial(a,i)
+        LEFT JOIN juego.eventos_chico e ON e.mesa=h.mesa AND e.mano=h.numero AND e.posicion=i) AS acciones
+      FROM juego.manos h WHERE h.mesa=$1 AND h.numero=$2`, [mesa, cursor.mano]);
+  if (!mano) return null;
+  const visibles = cursor.indicaciones ?? 0;
+  if (visibles > mano.indicaciones.length) return null;
+  const siguientePalabra = mano.indicaciones[visibles];
+  let publicas = 0;
+  let primera: number | null = null;
+  for (let cruda = 0; cruda <= mano.acciones.length; cruda++) {
+    const accion = mano.acciones[cruda - 1];
+    if (accion && esAccionPublica(accion, mano.responden_sin_flor)) publicas++;
+    if (publicas > cursor.posicion) break;
+    if (publicas !== cursor.posicion || (visibles && mano.indicaciones[visibles - 1].indiceAccion > cruda)
+      || (cursor.indicaciones !== undefined && siguientePalabra && siguientePalabra.indiceAccion < cruda)) continue;
+    // Una consulta silenciosa puede liquidar el envido. Elegir el primer punto que ya muestra ese cobro.
+    primera ??= cruda;
+    if ((accion ? accion.puntos : mano.puntos_inicio)?.join("-") === cursor.puntos) return cruda;
+  }
+  // Una animación puede mostrar todavía el tanteador previo al cobro.
+  return primera;
 }
 
 interface ManoReporte {
@@ -48,10 +88,11 @@ interface ManoAnterior {
   puntos_inicio: [number, number];
 }
 
-function jugadasDeMano(mano: ManoReporte, indicaciones: readonly IndicacionPie[]): string[] {
+function jugadasDeMano(mano: ManoReporte, indicaciones: readonly IndicacionPie[], publicas: boolean): string[] {
   const cantidad = { "1v1": 2, "2v2": 4, "3v3": 6 }[mano.modo];
   let dueloAnterior: number | null = null;
   let cartasJugadas = 0;
+  let accionPublica = 0;
   const entradas: string[] = [];
   function agregarPalabras(indice: number) {
     for (const i of indicaciones.filter(i => i.indiceAccion === indice)) {
@@ -61,6 +102,7 @@ function jugadasDeMano(mano: ManoReporte, indicaciones: readonly IndicacionPie[]
   mano.acciones.forEach((accion, indice) => {
     agregarPalabras(indice);
     if (!esAccionPublica(accion, mano.responden_sin_flor)) return;
+    accionPublica++;
     if (accion.duelo !== dueloAnterior) {
       dueloAnterior = accion.duelo;
       cartasJugadas = 0;
@@ -74,7 +116,7 @@ function jugadasDeMano(mano: ManoReporte, indicaciones: readonly IndicacionPie[]
     } else if (Object.hasOwn(canto, accion.tipo)) {
       jugada = mano.regla_flor === "inmediata-v2" ? cantoEnHistorial(mano.acciones, indice) : canto[accion.tipo as keyof typeof canto];
     }
-    entradas.push(`${indice + 1}. ${lance}V${vuelta} · A${accion.asiento} · ${jugada}`);
+    entradas.push(`${publicas ? accionPublica : indice + 1}. ${lance}V${vuelta} · A${accion.asiento} · ${jugada}`);
   });
   agregarPalabras(mano.acciones.length);
   return entradas;
@@ -107,7 +149,9 @@ function enlaceBorrador(titulo: string, cabecera: string, manos: string[], omiti
 
 /** La ruta autentica la cuenta y resuelve su asiento. La posición es global en la mano,
  * incluso en pico a pico. La consulta nunca incorpora decisiones posteriores a la visible. */
-export async function prepararReporte(db: PoolClient, mesa: string, asiento: number, cursor: CursorReporte, web: URL, reporteId: string) {
+export async function prepararReporte(db: PoolClient, mesa: string, asiento: number, cursor: CursorReporte, web: URL, reporteId: string, posicionResuelta?: number) {
+  const posicion = posicionResuelta ?? await posicionDeReporte(db, mesa, cursor);
+  if (posicion === null) return null;
   const { rows: [mano] } = await db.query<ManoReporte>(`
     SELECT m.modo, m.meta, m.politica, coalesce(r.cabecera->>'perfil', m.perfil_tercetos, h.version_senas) AS perfil,
       h.indicaciones, h.version_reglas, h.reparto->>'versionReparto' AS version_reparto, h.reparto->>'reglaFlor' AS regla_flor,
@@ -128,7 +172,7 @@ export async function prepararReporte(db: PoolClient, mesa: string, asiento: num
       LEFT JOIN juego.eventos_chico e ON e.mesa=h.mesa AND e.mano=h.numero AND e.posicion=$3
       LEFT JOIN juego.eventos_chico previo ON previo.mesa=e.mesa AND previo.mano=e.mano AND previo.posicion=e.posicion-1
       WHERE h.mesa=$1 AND h.numero=$2 AND $3 BETWEEN 0 AND jsonb_array_length(h.acciones)`,
-    [mesa, cursor.mano, cursor.posicion]);
+    [mesa, cursor.mano, posicion]);
   if (!mano) return null;
 
   const { rows: anteriores } = await db.query<ManoAnterior>(
@@ -139,14 +183,14 @@ export async function prepararReporte(db: PoolClient, mesa: string, asiento: num
     const cierre = anteriores[i + 1]?.puntos_inicio ?? mano.puntos_inicio;
     return `- Mano ${anterior.numero}: ${anterior.puntos_inicio.join("-")} → ${cierre.join("-")}`;
   });
-  const anterioresAlCursor = mano.indicaciones.filter(i => i.indiceAccion < cursor.posicion).length;
+  const anterioresAlCursor = mano.indicaciones.filter(i => i.indiceAccion < posicion).length;
   const visibles = cursor.indicaciones ?? anterioresAlCursor;
   if (visibles < anterioresAlCursor || visibles > mano.indicaciones.length
-    || (visibles && mano.indicaciones[visibles - 1].indiceAccion > cursor.posicion)) return null;
+    || (visibles && mano.indicaciones[visibles - 1].indiceAccion > posicion)) return null;
   const indicaciones = mano.indicaciones.slice(0, visibles);
   const secuencia = mano.secuencia === null ? null : Number(mano.secuencia) + visibles - anterioresAlCursor;
-  const confirmados = cursor.posicion === 0 ? mano.puntos_inicio : mano.puntos;
-  const antesDeJugar = cursor.posicion === 1 ? mano.puntos_inicio : mano.puntos_anteriores;
+  const confirmados = posicion === 0 ? mano.puntos_inicio : mano.puntos;
+  const antesDeJugar = posicion === 1 ? mano.puntos_inicio : mano.puntos_anteriores;
   const cobros = antesDeJugar ? resumirTantos(mano.cobros, antesDeJugar, mano.meta).cobros.map(c =>
     `E${c.equipo} +${c.tantos} por ${c.motivo}${c.valor != null && c.valor !== c.tantos ? ` (valor ${c.valor})` : ""}`)
     : mano.cobros.map(c => `E${c.equipo} · ${c.motivo} · valor registrado ${c.valor ?? c.tantos}`);
@@ -170,5 +214,5 @@ export async function prepararReporte(db: PoolClient, mesa: string, asiento: num
     `- Motor del evento: ${mano.build ?? "sin registro"} · cliente: ${cursor.cliente || "sin versión"}`,
     "[Cómo reproducir la posición](https://github.com/flabat/truco-uruguayo/blob/main/docs/multijugador/replay-chico.md)", "",
   ].join("\n");
-  return { secuencia, url: enlaceBorrador(titulo, cabecera, historial, omitidas, jugadasDeMano(mano, indicaciones)) };
+  return { secuencia, url: enlaceBorrador(titulo, cabecera, historial, omitidas, jugadasDeMano(mano, indicaciones, cursor.coordenadas === "publicas-v1")) };
 }

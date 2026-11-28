@@ -53,10 +53,10 @@ export function senasEnMesa({ mesa, partida, espectador }: {
 
   if (jugarEnSilencio(mesa, partida)) {
     const recibidas = ("turnos" in partida ? partida.turnos ?? [] : []).filter(t => t.signal && t.action.asiento !== mesa.miAsiento
-      && canSeeSignal("pairs-private-senas", t.action.asiento, mesa.miAsiento as Asiento)).map(({ signal, action }) => ({
+      && canSeeSignal("pairs-private-senas", t.action.asiento, mesa.miAsiento as Asiento)).map(({ signal, action, trasAcciones }) => ({
       nombre: mesa.asientos[action.asiento].nombre ?? "",
       sena: textoDeSena.get(signal!)!,
-      jugada: action.tipo === "carta" ? cartasPorId.get(action.carta)!.nombre
+      jugada: trasAcciones !== undefined ? "En silencio" : action.tipo === "carta" ? cartasPorId.get(action.carta)!.nombre
         : action.tipo === "paso-flor" ? canto[action.tipo] : action.tipo.replaceAll("-", " "),
     }));
     return { tipo: "silencio", recibidas };

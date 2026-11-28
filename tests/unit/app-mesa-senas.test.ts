@@ -154,6 +154,7 @@ test("la mesa legada con seña elegida a mano juega en silencio y lista solo las
       { action: { tipo: "truco", asiento: 1 } as never, awards: [] },
       { action: { tipo: "carta", asiento: 1, carta: "oros-07" }, awards: [], signal: "cejas" as never },
       { action: { tipo: "paso-flor", asiento: 0 } as never, awards: [], signal: "ojos-cerrados" as never },
+      { action: { tipo: "paso-flor", asiento: 0 } as never, awards: [], signal: "ojos-cerrados" as never, trasAcciones: 3 },
       // La seña propia no es una seña recibida.
       { action: { tipo: "carta", asiento: 2, carta: "copas-03" }, awards: [], signal: "beso" as never },
     ],
@@ -165,6 +166,7 @@ test("la mesa legada con seña elegida a mano juega en silencio y lista solo las
     recibidas: [
       { nombre: "Clara", sena: "Morder suavemente el labio de abajo", jugada: "As de espadas" },
       { nombre: "Clara", sena: "Cerrar los dos ojos", jugada: "Yo no canto" },
+      { nombre: "Clara", sena: "Cerrar los dos ojos", jugada: "En silencio" },
     ],
   });
 });
