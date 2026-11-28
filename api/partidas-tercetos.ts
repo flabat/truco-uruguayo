@@ -81,6 +81,6 @@ export function proyectarTercetos(estado: EstadoOnline, numero: number, version:
   const puntos = marcadorOnline(estado);
   const ganadorPartida = puntos[0] >= estado.meta ? 0 : puntos[1] >= estado.meta ? 1 : null;
   if (!estado.lance || !estado.historialLances) throw new RangeError("Se necesita una mesa de tercetos.");
-  return normalizarPartida({ formato: "triples", version, manoNumero: numero, meta: estado.meta, puntos, ganadorPartida,
+  return normalizarPartida({ accionesPublicas: true, formato: "triples", version, manoNumero: numero, meta: estado.meta, puntos, ganadorPartida,
     lance: estado.lance, historialLances: lancesParaPresentar(estado), vista: vistaParaPresentar(estado, vistaTercetos(estado, asiento)) });
 }

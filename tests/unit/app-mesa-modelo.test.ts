@@ -517,6 +517,19 @@ test("espectador: la frase del pie es pública y se ve como voz del pie; nunca h
   assert.deepEqual(despues.voces, []);
 });
 
+test("Jugar y Mirar ubican en el mismo asiento las palabras públicas hasta la próxima carta", () => {
+  const publica = observadaDe();
+  const mesa = { ...mesaDe("2v2", 0), asientos: publica.asientos.map(a => ({ ...a, equipo: a.equipo as 0 | 1 })) };
+  const indicaciones = [{ emisor: 2, destinatario: 0, frase: "juga", carta: "labios-derecha", vuelta: 1, indiceAccion: 0 }] as const;
+  const partida = partidaDe(vistaDe(4, 0), { indicaciones });
+  const palabras = [{ asiento: 2, texto: "Ana, jugá el as bravo", indice: 0 }];
+  assert.deepEqual(mesaDeJugador(mesa, partida, enReposo).voces, palabras);
+  assert.deepEqual(mesaDeEspectador(observadaDe({ indicaciones: [...indicaciones] })).voces, palabras);
+  const acciones = [{ tipo: "carta", asiento: 0, carta: "copas-04" }] as const;
+  assert.deepEqual(mesaDeJugador(mesa, { ...partida, vista: { ...partida.vista, acciones } }, enReposo).voces, []);
+  assert.deepEqual(mesaDeEspectador(observadaDe({ indicaciones: [...indicaciones], acciones: [...acciones] })).voces, []);
+});
+
 test("espectador: el resumen dice quién ganó la mano o la partida", () => {
   const ganada = observadaDe({ resultado: { equipo: 1, tantos: 2, motivo: "vueltas" }, turnoDeCartas: null });
   assert.equal(mesaDeEspectador(ganada).estado.indicacion, "El equipo 2 ganó la mano.");

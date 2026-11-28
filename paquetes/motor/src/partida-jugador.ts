@@ -1,4 +1,5 @@
-import type { Format, PublicTurn } from "./contratos.ts";
+import { anclaPublica, sinConsultasAntiguas, turnosParaPresentar, type TurnoDeAsiento } from "./historial-publico.ts";
+import type { Format } from "./contratos.ts";
 import type { LanceTercetos, ResumenLance, VistaOnline, VistaTercetos } from "./mesa-online.ts";
 import type { IndicacionPie, VistaPie } from "./senas-pie.ts";
 import type { Asiento, Equipo } from "./reparto.ts";
@@ -10,6 +11,8 @@ interface Contexto<Fase extends FaseRepartida | "sin-repartir"> {
 }
 
 interface Marcador {
+  /** El servidor ya filtró las consultas privadas de las acciones y tradujo sus anclas. */
+  accionesPublicas?: true;
   versionSenas?: string | null;
   pie?: VistaPie;
   indicaciones?: readonly IndicacionPie[];
@@ -41,7 +44,7 @@ interface LanceSimple {
 
 export interface Partida extends Marcador {
   formato?: Format;
-  turnos?: readonly PublicTurn[];
+  turnos?: readonly TurnoDeAsiento[];
   contexto: Contexto<FaseRepartida>;
   lance: LanceSimple;
   vista: VistaOnline;
@@ -63,15 +66,35 @@ type SimpleRecibida = Opcionales<Partida, "contexto" | "lance">;
 type TercetosRecibida = Opcionales<PartidaTercetos, "contexto">;
 export type RespuestaPartida = SinRepartirRecibida | SimpleRecibida | TercetosRecibida;
 
+function historialAnterior(partida: SimpleRecibida | TercetosRecibida, asiento = partida.vista.asiento): SimpleRecibida | TercetosRecibida {
+  const palabras = partida.indicaciones?.map(d => ({ ...d, indiceAccion: anclaPublica(partida.vista.acciones, d.indiceAccion) }));
+  const conPalabras = palabras && { indicaciones: palabras };
+  if (partida.formato === "triples") {
+    return { ...partida, ...conPalabras, vista: sinConsultasAntiguas(partida.vista),
+      historialLances: partida.historialLances.map(sinConsultasAntiguas) };
+  }
+  return { ...partida, ...conPalabras, vista: sinConsultasAntiguas(partida.vista),
+    ...(partida.turnos && { turnos: turnosParaPresentar(partida.turnos, asiento) }) };
+}
+
+/** Conservar el formato de un recibo idempotente y volver a limitar los gestos a su audiencia. */
+export function historialDeRecibo(partida: RespuestaPartida, asiento: Asiento): RespuestaPartida {
+  if (!partida.vista) return partida;
+  if (!partida.accionesPublicas) return historialAnterior(partida, asiento);
+  if (partida.formato === "triples" || !partida.turnos) return partida;
+  return { ...partida, turnos: turnosParaPresentar(partida.turnos, asiento, "filtrados") };
+}
+
 /** También lee recibos anteriores usando exclusivamente la proyección del asiento en esa versión. */
 export function normalizarPartida(partida: SinRepartirRecibida): PartidaSinRepartir;
 export function normalizarPartida(partida: SimpleRecibida): Partida;
 export function normalizarPartida(partida: TercetosRecibida): PartidaTercetos;
 export function normalizarPartida(partida: RespuestaPartida): PartidaJugador;
-export function normalizarPartida(partida: RespuestaPartida): PartidaJugador {
-  if (partida.vista === null) {
-    return { ...partida, contexto: partida.contexto ?? { versionVista: 1, fase: "sin-repartir" } };
+export function normalizarPartida(entrada: RespuestaPartida): PartidaJugador {
+  if (entrada.vista === null) {
+    return { ...entrada, contexto: entrada.contexto ?? { versionVista: 1, fase: "sin-repartir" } };
   }
+  const partida = entrada.accionesPublicas ? entrada : historialAnterior(entrada);
   const contexto: Contexto<FaseRepartida> = partida.contexto ?? {
     versionVista: 1,
     fase: partida.ganadorPartida != null ? "chico-terminado" : partida.vista.resultado ? "reparto-cerrado" : "en-juego",

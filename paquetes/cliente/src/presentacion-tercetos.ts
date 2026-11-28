@@ -2,7 +2,7 @@ import type { LanceTercetos, ResumenLance, VistaTercetos } from "@eltruco/motor/
 import { faltaDelGanador } from "@eltruco/motor/reglas-tercetos.ts";
 import type { PartidaTercetos } from "./cliente.ts";
 import { continuaLance, pasosDeLance, puntosDelCorte, type CorteDeLance, type RegistroDeLance } from "./pasos-de-lance.ts";
-import { useSecuenciaDeMesa, type EsperaDeNaipes, type Paso } from "./secuencia-de-mesa.ts";
+import { useSecuenciaDeMesa, vueltaCompleta, type EsperaDeNaipes, type Paso } from "./secuencia-de-mesa.ts";
 
 function mismoLance(a: LanceTercetos, b: LanceTercetos) {
   return a.tipo === b.tipo && a.duelo === b.duelo && a.activos.length === b.activos.length
@@ -53,13 +53,19 @@ export function pasosDeTercetos(anterior: PartidaTercetos | undefined, actual: P
   const reparto = (!anterior && presencio && actual.manoNumero === 1)
     || Boolean(anterior?.vista.resultado && actual.manoNumero === anterior.manoNumero + 1);
   if (!misma && !reparto) return [];
+  if (misma?.historialLances.some((previo, n) => {
+    const recibido = actual.historialLances[n];
+    return !recibido || !mismoLance(previo, recibido) || previo.acciones.length !== recibido.acciones.length
+      || !continuaLance(previo, recibido) || previo.puntos.some((p, equipo) => p !== recibido.puntos[equipo]);
+  })) return [];
   const lances: LanceTercetos[] = [...actual.historialLances];
   if (!lances.length || !mismoLance(lances[lances.length - 1], actual.lance)) lances.push(actual.lance);
   const desde = misma?.historialLances.length ?? 0;
   // Un reparto terminado aparece tanto en el último resumen como en la vista. Una actualización
   // de metadatos no vuelve a abrirlo. El cierre del chico puede llegar por abandono sin otra acción.
   if (misma?.vista.resultado) {
-    return misma.ganadorPartida == null && actual.ganadorPartida != null ? [...pendientes, { partida: actual, espera: 450 }] : pendientes;
+    return misma.ganadorPartida == null && actual.ganadorPartida != null
+      ? [...pendientes, { partida: actual, cierre: true, espera: vueltaCompleta }] : pendientes;
   }
   if (misma && (!lances[desde] || !mismoLance(misma.lance, lances[desde]))) return [];
 

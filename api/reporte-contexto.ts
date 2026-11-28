@@ -5,7 +5,7 @@ import { cartasPorId } from "@eltruco/cliente/cartas.ts";
 import { esCardId, type CardId } from "@eltruco/motor/cartas.ts";
 import type { AccionOnline, Cobro } from "@eltruco/motor/cantos-online.ts";
 import { resumirTantos } from "@eltruco/motor/resumen-tantos.ts";
-import { esAccionPublica } from "./tablero-espectador.ts";
+import { esAccionPublica } from "@eltruco/motor/historial-publico.ts";
 
 export interface CursorReporte {
   mano: number;

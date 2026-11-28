@@ -272,7 +272,7 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
     lance: null,
     etiquetaLance: null,
     vuelta: numeroVuelta,
-    voces: p.voz ? [p.voz] : vocesEnReposo(v),
+    voces: vocesDelPaso(v, partida.indicaciones, p.voz, nombre),
     fin,
   };
 }
@@ -313,6 +313,7 @@ function lanceComoPartida(partida: PartidaTercetos, cartasEnEspera: readonly Car
   return {
     ...resto,
     pie: lance.tipo === "pico-a-pico" ? undefined : partida.pie,
+    indicaciones: lance.tipo === "pico-a-pico" ? undefined : partida.indicaciones,
     lance: { tipo: "simple", duelo: null, activos: lance.activos },
     // Invariante: fuera de «jugando» la vista no trae `tantosPropios` y `legales` está vacío. La mesa
     // común no lee `tantosPropios` y `datosDeHojas` se guarda de su ausencia; sin legales no se juega.
@@ -542,9 +543,16 @@ export interface MesaObservada extends ResumenMesa {
 const tituloObservada = { "en-juego": "La mano en juego", terminada: "Partida terminada", interrumpida: "Partida interrumpida" };
 
 /** La frase del pie que sigue en el aire: la dicha antes de la próxima acción. */
-function fraseEnElAire(m: MesaObservada) {
-  const ultima = m.tablero.indicaciones?.at(-1);
-  return ultima?.indiceAccion === m.tablero.acciones.length ? ultima : undefined;
+function fraseEnElAire(indicaciones: readonly IndicacionPie[] | undefined, acciones: number) {
+  const ultima = indicaciones?.at(-1);
+  return ultima?.indiceAccion === acciones ? ultima : undefined;
+}
+
+function vocesDelPaso(vista: Parameters<typeof vocesEnReposo>[0], indicaciones: readonly IndicacionPie[] | undefined,
+    voz: Voz | undefined, nombre: Nombre): Voz[] {
+  const frase = fraseEnElAire(indicaciones, vista.acciones.length);
+  if (frase) return [{ asiento: frase.emisor, texto: vozDeIndicacion(frase, nombre), indice: 0 }];
+  return voz ? [voz] : vocesEnReposo(vista);
 }
 
 /** En respuestas anteriores al cierre explícito, sólo la meta demuestra quién ganó el chico. */
@@ -561,7 +569,7 @@ function resumenDeLaMano(m: MesaObservada, nombre: Nombre) {
     return ganador === null ? "Terminó la partida." : "Ganó el equipo " + (ganador + 1) + ".";
   }
   if (m.tablero.resultado) return "El equipo " + (m.tablero.resultado.equipo + 1) + " ganó la mano.";
-  const frase = fraseEnElAire(m);
+  const frase = fraseEnElAire(m.tablero.indicaciones, m.tablero.acciones.length);
   if (frase) return descripcionDeIndicacion(frase, nombre);
   const { acciones } = m.tablero;
   return acciones.length ? descripcionDeJugada(acciones, acciones.length - 1, nombre) : "Se repartieron las cartas.";
@@ -599,7 +607,6 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
     };
   });
   const pareja = (e: number) => m.asientos.filter(a => a.equipo === e).map(a => a.nombre).join(" y ");
-  const frase = fraseEnElAire(m);
   let fin: FinDeMano | null = null;
   if ((!p.presentando || p.cierrePresentado) && m.estado !== "interrumpida" && (m.estado === "terminada" || t.resultado)) {
     const ganadorChico = ganadorDelChicoObservado(m);
@@ -637,9 +644,7 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
     etiquetaLance: null,
     vuelta: numeroVuelta,
     // La frase del pie en el aire, la voz del paso que se presenta o la última en reposo.
-    voces: frase
-      ? [{ asiento: frase.emisor, texto: vozDeIndicacion(frase, nombre), indice: 0 }]
-      : p.voz ? [p.voz] : vocesEnReposo(t as Parameters<typeof vocesEnReposo>[0]),
+    voces: vocesDelPaso(t, t.indicaciones, p.voz, nombre),
     fin,
   };
 }

@@ -43,7 +43,7 @@ function marcador(lectura: Lectura) {
 }
 
 function jugar(lectura: Lectura): Partida {
-  return normalizarPartida({ ...marcador(lectura), version: lectura.estado.acciones.length + 1,
+  return normalizarPartida({ ...marcador(lectura), accionesPublicas: true, version: lectura.estado.acciones.length + 1,
     indicaciones: lectura.indicaciones, vista: vistaParaPresentar(lectura.estado, vistaOnline(lectura.estado, 0)) });
 }
 

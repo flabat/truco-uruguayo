@@ -1,3 +1,4 @@
+import { turnosHasta } from "@eltruco/motor/historial-publico.ts";
 import type { Partida } from "./cliente.ts";
 import { pasosDeLance, puntosDelCorte, type CorteDeLance } from "./pasos-de-lance.ts";
 import { useSecuenciaDeMesa, type EsperaDeNaipes, type Paso } from "./secuencia-de-mesa.ts";
@@ -23,7 +24,7 @@ export function pasosDeVueltas(anterior: Partida | undefined, actual: Partida | 
       ...recibida, contexto: { versionVista: 1, fase: "en-juego" }, puntos: puntosDelCorte(inicio, c.cobros, recibida.meta),
       ganadorPartida: null, cierreAbandono: undefined, indicaciones: c.indicaciones,
       pie: previa?.pie?.vuelta === c.vueltas.length + 1 ? previa.pie : undefined,
-      turnos: recibida.turnos?.slice(0, c.acciones.length),
+      turnos: recibida.turnos && turnosHasta(recibida.turnos, c.acciones.length),
       vista: { ...v, acciones: c.acciones, vueltas: c.vueltas, vueltaActual: c.vueltaActual, cobros: c.cobros,
         indiceCobroLateral: c.indiceCobroLateral, valorTruco: c.valorTruco, cartas, turno: null, legales: [], resultado: null, equipoGanador: null,
         pendiente: null, trucoPendiente: null, porDeclararFlor: null, pruebasDeTantos: undefined, resumenTantos: undefined, resumenReparto: undefined },

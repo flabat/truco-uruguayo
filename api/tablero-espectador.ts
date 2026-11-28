@@ -1,18 +1,10 @@
 import type { IndicacionPie } from "@eltruco/motor/senas-pie.ts";
 import type { Vuelta, VueltaCerrada } from "@eltruco/motor/mano.ts";
 import type { AccionOnline, EstadoOnline, ResumenLance, VistaOnline, VistaTercetos } from "@eltruco/motor/mesa-online.ts";
+import { anclaPublica, esAccionPublica } from "@eltruco/motor/historial-publico.ts";
 import { resumirTantos } from "@eltruco/motor/resumen-tantos.ts";
 
-/** Los pases anteriores a la respuesta pública de las computadoras eran consultas privadas. */
-export function esAccionPublica(accion: AccionOnline, respondenSinFlor: readonly number[] | null | undefined) {
-  return accion.tipo !== "paso-flor" || respondenSinFlor?.includes(accion.asiento) === true;
-}
-
 type HechosLance = Pick<EstadoOnline, "acciones" | "cobros" | "resultado" | "indiceCobroLateral" | "comparacionFlor" | "comparacionEnvido">;
-
-function anclaPublica(acciones: readonly AccionOnline[], posicion: number, responden?: readonly number[]) {
-  return acciones.slice(0, posicion).filter(a => esAccionPublica(a, responden)).length;
-}
 
 /** La palabra pertenece al hueco anterior a la jugada; las comparaciones pertenecen a la jugada misma. */
 export function indicacionesParaPresentar(estado: EstadoOnline, indicaciones: readonly IndicacionPie[]) {
