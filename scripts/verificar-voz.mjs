@@ -182,7 +182,11 @@ async function probarEspectadores(a, b, espectador, privada) {
   assert.equal((await post(rutaExpo + "/voz", espectador)).status, 404);
 
   await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now()-interval '6 minutes' WHERE id=$1", [humana.id]);
+  const enPausa = await leer(publica, espectador);
+  assert.equal(enPausa.estado, "en-juego");
+  assert.equal(enPausa.vozDisponible, false);
   assert.equal((await post(vozPublica, espectador)).status, 404);
+  assert.equal((await leer(publica, espectador)).versionPublica, enPausa.versionPublica);
 
   const finalista = await nuevaExhibicion();
   const canal = await abrir(finalista, espectador, true);

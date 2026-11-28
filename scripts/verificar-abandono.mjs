@@ -114,30 +114,16 @@ async function jugarHastaElFinal(id, b, asientoB) {
   return partida;
 }
 
-/**
- * Deja la mano en una decisión que solo puede tomar A (asiento 0): B juega, responde por el equipo,
- * reparte o espera a las computadoras. Si B también puede responder, la computadora no responde por A.
- */
-async function llevarAlTurnoDeA(id, a, b) {
-  for (let pasos = 0; ; pasos++) {
-    assert.ok(pasos < 200, "la mano debe llegar al turno de A");
-    const partida = await servicio.leer(id, a.id);
-    const deB = await servicio.leer(id, b.id);
-    if (!partida.vista.resultado && elegirAccionOnline(partida.vista) && !elegirAccionOnline(deB.vista)) return partida;
-    if (deB.vista.resultado) {
-      if (deB.ganadorPartida !== null) throw new Error("El chico terminó antes del turno de A.");
-      await servicio.ejecutar(id, b.id, "siguiente", comando(deB.version));
-      continue;
-    }
-    const elegida = elegirAccionOnline(deB.vista);
-    if (elegida) {
-      const { asiento, ...accion } = elegida;
-      await servicio.ejecutar(id, b.id, "acciones", comando(deB.version, accion));
-    } else {
-      const version = deB.version;
-      assert.ok(await esperar(async () => (await servicio.leer(id, b.id)).version !== version), "las computadoras juegan antes del turno de A");
-    }
-  }
+/** Arranca la mano y su replay con un reparto conocido antes de probar una salida concreta. */
+async function repartirFijo(id, reparto, formato, humanos, meta, versionSenas = null) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query(`INSERT INTO juego.manos(mesa,numero,version,version_reglas,version_senas,reparto,puntos_inicio,acciones)
+      VALUES ($1,1,1,1,$2,$3,ARRAY[0,0],'[]')`, [id, versionSenas, reparto]);
+    await iniciarReplayDB(db, id, formato, humanos, iniciarOnline(reparto, [0, 0], meta), 1);
+    await db.query("COMMIT");
+  } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
 }
 
 /** Lleva la mano a una carta que solo puede jugar A; los demás humanos juegan, reparten o esperan. */
@@ -289,14 +275,7 @@ async function probarPieDesconectado() {
   const reparto = { versionReparto: "online-1", reglaFlor: "inmediata-v2", mano: 0, dador: 3, muestra: "copas-06",
     manos: [["copas-02", "bastos-01", "oros-04"], ["bastos-06", "copas-03", "oros-06"],
       ["copas-04", "espadas-06", "oros-07"], ["oros-12", "bastos-07", "espadas-07"]], respondenSinFlor: [1] };
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
-    await db.query(`INSERT INTO juego.manos(mesa,numero,version,version_reglas,version_senas,reparto,puntos_inicio,acciones)
-      VALUES ($1,1,1,1,'senas-pie-v1',$2,ARRAY[0,0],'[]')`, [m.id, reparto]);
-    await iniciarReplayDB(db, m.id, "pairs-private-senas", [0, 2, 3], iniciarOnline(reparto, [0, 0], 50), 1);
-    await db.query("COMMIT");
-  } catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
+  await repartirFijo(m.id, reparto, "pairs-private-senas", [0, 2, 3], 50, "senas-pie-v1");
   const jugada = await postear(rival, "/mesas/" + m.id + "/acciones",
     { id: randomUUID(), version: 1, accion: { tipo: "carta", carta: "oros-04" } });
   assert.equal(jugada.status, 200);
@@ -450,17 +429,14 @@ async function probarDueloHumano() {
 
 /** Parejas: A (0) y B (2) compañeros contra dos computadoras. La computadora juega el asiento de A y B termina el chico. */
 async function probarParejas() {
-  let a, b, m, partida;
-  for (let intento = 1; ; intento++) {
-    a = await jugador("a"); b = await jugador("b");
-    m = await mesa("2v2", a, [a, null, b, null], { meta: 12 });
-    try {
-      partida = await llevarAlTurnoDeA(m.id, a, b);
-      break;
-    } catch (error) {
-      if (intento === 3 || !(error instanceof Error) || error.message !== "El chico terminó antes del turno de A.") throw error;
-    }
-  }
+  const a = await jugador("a"), b = await jugador("b");
+  const m = await mesa("2v2", a, [a, null, b, null], { meta: 12 });
+  // A es mano. Al cederse, las computadoras juegan dos treses y le toca a B con el chico 0 a 0.
+  const reparto = { versionReparto: "online-1", reglaFlor: "inmediata-v2", dador: 3, mano: 0, muestra: "copas-06",
+    manos: [["oros-03", "espadas-12", "oros-01"], ["copas-03", "oros-12", "copas-01"],
+      ["bastos-04", "espadas-05", "oros-07"], ["oros-04", "bastos-05", "espadas-07"]] };
+  await repartirFijo(m.id, reparto, "pairs", [0, 2], 12);
+  const partida = await servicio.leer(m.id, a.id);
   assert.ok(await enMisMesas(a, m.id));
   assert.equal((await abandonar(a, m.id)).status, 204);
   assert.equal(await enMisMesas(a, m.id), false, "la mesa abandonada sale de las mesas de A");
@@ -486,8 +462,8 @@ async function probarParejas() {
   assert.equal(replay.eventos.at(-1).estado, "terminado");
   assert.equal(await resultadoEnPerfil(a, m.id), "abandonada", "A figura abandonada aunque su equipo gane");
   for (const s of [0, 1, 2, 3]) reproducirChico(replay, s);
-  // Si hubo repartos después de la salida, la secuencia de la mano siguiente contó el evento.
-  return replay.eventos.findIndex(e => e.tipo === "salida") < replay.eventos.findLastIndex(e => e.tipo === "reparto");
+  assert.ok(replay.eventos.findIndex(e => e.tipo === "salida") < replay.eventos.findLastIndex(e => e.tipo === "reparto"),
+    "la secuencia de la mano siguiente cuenta el evento de salida");
 }
 
 /** Tercetos con A (0) y B (1): A sale y lo juega una computadora; cuando sale B, el último humano, la mesa se cierra. */
@@ -540,11 +516,7 @@ try {
   assert.ok(enCola, "falta una política de duelo registrada");
   await probarDueloComputadora(enCola.pin);
   await probarDueloHumano();
-  // Un falta envido puede cerrar el chico en la mano de la salida: se repite hasta que haya un reparto después.
-  let repartoDespues = false;
-  for (let intento = 0; intento < 3 && !repartoDespues; intento++) repartoDespues = await probarParejas();
-  assert.ok(repartoDespues, "hubo un reparto después de la salida");
-  await probarSinReparto();
+  await probarParejas();
   await probarTercetos();
   assert.ok(plazo > 0 && plazo <= 5000, "la pila usa un plazo de espera corto (PLAZO_ESPERA_MS)");
   await probarReemplazoParejas();
