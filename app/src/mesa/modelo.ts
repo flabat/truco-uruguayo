@@ -1,19 +1,20 @@
 import { canto } from "@eltruco/cliente/cantos.ts";
 import type { Mesa, Partida, PartidaTercetos, Tipo } from "@eltruco/cliente/cliente.ts";
-import type { ResumenMesa } from "@eltruco/cliente/salon.ts";
+import type { ResumenMesa, ResumenMesaTercetos } from "@eltruco/cliente/salon.ts";
 import type { PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
 import { pasosDeLance, puntosDelCorte, type CorteDeLance } from "@eltruco/cliente/pasos-de-lance.ts";
+import { pasosDelReparto, type RepartoDeTercetos } from "@eltruco/cliente/recorrido-tercetos.ts";
 import { motivoDelCobro } from "@eltruco/cliente/cobros.ts";
 import { descripcionDeIndicacion, descripcionDeJugada, nombrar, tantos, vozDeIndicacion } from "@eltruco/cliente/textos.ts";
 import { estadoDelTurno, explicacionDelCierre, motivoDelCierre, palabraDeTercetos, tanteador, tituloDeRespuesta } from "@eltruco/cliente/turno.ts";
 import { vocesEnReposo, type Voz } from "@eltruco/cliente/voces.ts";
-import { vueltaEnMesa } from "@eltruco/cliente/vuelta-en-mesa.ts";
+import { vueltaAlCerrar, vueltaEnMesa } from "@eltruco/cliente/vuelta-en-mesa.ts";
 import type { EntradaMesa } from "@eltruco/mesa-geometria";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import type { AccionOnline, LanceTercetos, PruebaDeTantos, ResumenLance, VistaOnline } from "@eltruco/motor/mesa-online.ts";
 import { resumirTantos, type ResumenTantos } from "@eltruco/motor/resumen-tantos.ts";
 import type { IndicacionPie, VistaPie } from "@eltruco/motor/senas-pie.ts";
-import type { tableroEspectador } from "../../../api/tablero-espectador.ts";
+import type { tableroEspectador, tercetosEspectador } from "../../../api/tablero-espectador.ts";
 import { textoCierreAbandono } from "./abandono.ts";
 import { avisoDeCanto, type EntradaHoja } from "./hoja-cantos.ts";
 
@@ -40,7 +41,7 @@ export interface FinDeMano {
   motivo: string;
   cobros: { equipo: string; texto: string }[];
   pruebas: { asiento: number; motivo: PruebaDeTantos["motivo"]; nombre: string; titulo: string; cartas: CardId[] }[];
-  tituloCobros: "Tantos de esta mano" | "Tantos de este reparto";
+  tituloCobros: "Tantos de esta mano" | "Tantos de este duelo" | "Tantos de este reparto";
   boton?: "Repartir otra mano" | "Crear otra mesa";
 }
 
@@ -168,6 +169,10 @@ function resumenDe(v: Pick<VistaOnline, "resumenTantos" | "cobros">): ResumenTan
   return { totales, cobros: v.cobros };
 }
 
+function filasDeTotales(totales: readonly [number, number], primero: number, equipo: Equipo) {
+  return [primero, 1 - primero].map(e => ({ equipo: equipo(e), texto: (totales[e] > 0 ? "+" : "") + tantos(totales[e]) }));
+}
+
 export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; presentando: boolean; cierrePresentado?: true }): MesaVisible {
   const v = partida.vista;
   const yo = mesa.miAsiento;
@@ -280,6 +285,21 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
 const nombreDelLance = (lance: LanceTercetos) => lance.tipo === "redondilla" ? "Redondilla" : `Duelo ${lance.duelo} de 3`;
 const esElLance = (a: LanceTercetos, b: LanceTercetos) => a.tipo === b.tipo && a.duelo === b.duelo;
 
+const numeroDeDuelo = (asiento: number, mano: number) => 1 + ((asiento - mano + 6) % 3);
+
+function estadoDelPuesto(asiento: number, mano: number, lance: LanceTercetos, jugados: ReadonlySet<number>, terminado: boolean) {
+  if (lance.tipo !== "pico-a-pico") return null;
+  if (jugados.has(asiento)) return "Ya jugó";
+  if (terminado) return "Sin jugar";
+  return lance.activos.some(a => a === asiento) ? "En duelo" : "Duelo " + numeroDeDuelo(asiento, mano);
+}
+
+function rotulosDelLance(lance: LanceTercetos, reparto: number, vuelta: number): Pick<MesaVisible, "lance" | "etiquetaLance"> {
+  if (lance.tipo === "redondilla") return { lance: { tipo: "redondilla" }, etiquetaLance: `Reparto ${reparto} · Redondilla · Vuelta ${vuelta}` };
+  return { lance: { tipo: "pico", activos: [lance.activos[0], lance.activos[1]], duelo: lance.duelo },
+    etiquetaLance: "Pico a pico · " + nombreDelLance(lance) };
+}
+
 /** Las cartas propias de la última vista «jugando» de un reparto, que la app recuerda. */
 export interface CartasRecordadas {
   manoNumero: number;
@@ -310,6 +330,7 @@ export function cartasDeLaEspera(recordadas: CartasRecordadas | null, partida: P
 /** La mesa común de un lance: la redondilla o el duelo, con sus participantes y sin el pie en el pico a pico. */
 function lanceComoPartida(partida: PartidaTercetos, cartasEnEspera: readonly CardId[] = []): Partida {
   const { formato: _formato, historialLances: _historial, lance, vista, ...resto } = partida;
+  const paño = vista.resultado && !vista.vueltaActual ? { ...vista, vueltaActual: vueltaAlCerrar(vista) } : vista;
   return {
     ...resto,
     pie: lance.tipo === "pico-a-pico" ? undefined : partida.pie,
@@ -317,7 +338,7 @@ function lanceComoPartida(partida: PartidaTercetos, cartasEnEspera: readonly Car
     lance: { tipo: "simple", duelo: null, activos: lance.activos },
     // Invariante: fuera de «jugando» la vista no trae `tantosPropios` y `legales` está vacío. La mesa
     // común no lee `tantosPropios` y `datosDeHojas` se guarda de su ausencia; sin legales no se juega.
-    vista: (vista.estado === "jugando" ? vista : { ...vista, cartas: [...cartasEnEspera] }) as VistaOnline,
+    vista: (paño.estado === "jugando" ? paño : { ...paño, cartas: [...cartasEnEspera] }) as VistaOnline,
   };
 }
 
@@ -334,29 +355,26 @@ export function mesaDeTercetos(mesa: Mesa, partida: PartidaTercetos,
   const terminado = v.estado === "terminado";
   const resultado = v.resultado;
 
-  const numeroDeDuelo = (asiento: number) => 1 + ((asiento - v.mano + 6) % 3);
   const yaJugaron = new Set<number>(historialLances.flatMap(l => l.activos));
-  // Como `estadoDelPuesto` de la mesa web, con «Duelo 3» en vez de «Espera el duelo 3».
-  const estadoPico = (asiento: number) => {
-    if (!esPico) return null;
-    if (yaJugaron.has(asiento)) return "Ya jugó";
-    if (terminado) return "Sin jugar";
-    if (lance.activos.some(a => a === asiento)) return "En duelo";
-    return "Duelo " + numeroDeDuelo(asiento);
-  };
+  const anteriores = historialLances.filter(l => !esElLance(l, lance)).flatMap(l => l.acciones).filter(a => a.tipo === "carta");
   const asientos = base.asientos.map((a): AsientoVisible => ({
     ...a,
     papel: a.asiento === yo ? "Vos" : a.equipo === propio ? "Compañero" : "Rival",
-    estadoPico: estadoPico(a.asiento),
-    enMano: esPico && terminado ? 0 : a.enMano,
+    estadoPico: estadoDelPuesto(a.asiento, v.mano, lance, yaJugaron, terminado),
+    enMano: esPico && terminado ? 0 : a.asiento === yo ? a.enMano
+      : Math.max(0, a.enMano - anteriores.filter(j => j.asiento === a.asiento).length),
   }));
 
   const cierre = resultado && `El cierre fue por ${motivoDelCierre[resultado.motivo]}.`;
+  const finDuelo = resultado && esPico && partida.contexto.fase === "en-juego" && !partida.cierreAbandono;
+  const titulo = finDuelo
+    ? `${resultado.equipo === propio ? "Tu equipo" : "El rival"} ganó el duelo ${lance.duelo}.`
+    : palabraDeTercetos(mesa, partida);
   let estado = base.estado;
   if (resultado) {
-    if (!p.presentando) estado = { titulo: palabraDeTercetos(mesa, partida), indicacion: cierre! };
+    if (!p.presentando || p.cierrePresentado) estado = { titulo, indicacion: cierre! };
   } else if (!p.presentando) {
-    const dueloPropio = numeroDeDuelo(yo);
+    const dueloPropio = numeroDeDuelo(yo, v.mano);
     const indicacion = v.estado !== "esperando" ? base.estado.indicacion
       : dueloPropio > (lance.duelo ?? 0) ? `Te toca en el duelo ${dueloPropio} de 3.` : "Ya jugaste tu duelo. Esperá el próximo reparto.";
     estado = esperaDelCompanero(esPico ? undefined : partida.pie, nombre)
@@ -367,20 +385,21 @@ export function mesaDeTercetos(mesa: Mesa, partida: PartidaTercetos,
 
   let fin: FinDeMano | null = null;
   if (resultado && base.fin) {
-    const { totales } = v.resumenReparto ?? resumenDe(v);
+    const { totales } = finDuelo ? resumenDe(v) : v.resumenReparto ?? resumenDe(v);
     fin = {
       ...base.fin,
-      titulo: palabraDeTercetos(mesa, partida),
+      titulo,
       motivo: cierre!,
-      cobros: [propio, 1 - propio].map(e => ({ equipo: e === propio ? "Nos" : "Ellos", texto: (totales[e] > 0 ? "+" : "") + tantos(totales[e]) })),
+      cobros: filasDeTotales(totales, propio, e => e === propio ? "Nos" : "Ellos"),
       pruebas: (v.pruebasDeTantos ?? []).map(pr => pruebaVisible(pr, historialLances.find(l => l.duelo === pr.duelo) ?? v, nombre)),
-      tituloCobros: "Tantos de este reparto",
+      tituloCobros: finDuelo ? "Tantos de este duelo" : "Tantos de este reparto",
     };
   }
   if (partida.cierreAbandono && base.fin) {
-    const titulo = palabraDeTercetos(mesa, partida);
     estado = { ...base.estado, titulo };
-    fin = { ...(fin ?? base.fin), titulo, motivo: base.fin.motivo };
+    const { totales } = v.resumenReparto ?? resumenDe(v);
+    fin = { ...(fin ?? base.fin), titulo, motivo: base.fin.motivo, tituloCobros: "Tantos de este reparto",
+      cobros: filasDeTotales(totales, propio, e => e === propio ? "Nos" : "Ellos") };
   }
 
   return {
@@ -388,8 +407,7 @@ export function mesaDeTercetos(mesa: Mesa, partida: PartidaTercetos,
     asientos,
     estado,
     fin,
-    lance: esPico ? { tipo: "pico", activos: [lance.activos[0], lance.activos[1]], duelo: lance.duelo } : { tipo: "redondilla" },
-    etiquetaLance: esPico ? `Pico a pico · ${nombreDelLance(lance)}` : `Reparto ${partida.manoNumero} · Redondilla · Vuelta ${base.vuelta}`,
+    ...rotulosDelLance(lance, partida.manoNumero, base.vuelta),
   };
 }
 
@@ -495,6 +513,32 @@ export function datosDeHojas(mesa: Mesa, partida: Partida, visible: MesaVisible,
   };
 }
 
+function datosDelReparto(datos: DatosDeHojas, numero: number, vuelta: number, lance: LanceTercetos, historial: readonly ResumenLance[],
+    nombre: Nombre, equipo: Equipo, primerEquipo: number, ganador: (e: number) => string): DatosDeHojas {
+  const otro = 1 - primerEquipo;
+  const cerrado = (l: ResumenLance): LanceDelReparto => {
+    const { totales } = resumirTantos(l.cobros);
+    return {
+      titulo: nombreDelLance(l),
+      resultado: ganador(l.resultado.equipo) + " por " + motivoDelCierre[l.resultado.motivo]
+        + ` · ${equipo(primerEquipo)} ${l.puntos[primerEquipo]} · ${l.puntos[otro]} ${equipo(otro)}`,
+      tantos: [primerEquipo, otro].map(e => equipo(e) + " " + (totales[e] > 0 ? "+" : "") + tantos(totales[e])).join(" · "),
+      historial: esElLance(l, lance) ? [] : historialDeMano(l, undefined, nombre),
+      vueltas: filasDeVueltas(l.vueltas, equipo, nombre),
+      cobros: filasDeCobros(l.cobros, l.acciones, l.resultado, equipo, nombre),
+    };
+  };
+  const etiqueta = lance.tipo === "pico-a-pico" ? "Pico a pico · " + nombreDelLance(lance) : "Redondilla";
+  // El lance en la mesa ya archivado muestra sus vueltas en su apartado del reparto.
+  const archivado = historial.some(l => esElLance(l, lance));
+  return {
+    ...datos,
+    vueltas: archivado ? [] : datos.vueltas,
+    encabezado: `Reparto ${numero} · ${etiqueta} · Vuelta ${vuelta}`,
+    reparto: historial.map(cerrado),
+  };
+}
+
 /** Las hojas Reparto y Tantos de tercetos: las del lance en la mesa más los lances cerrados del reparto. */
 export function datosDeTercetos(mesa: Mesa, partida: PartidaTercetos, visible: MesaVisible,
     p: { voz?: Voz; presentando: boolean }): DatosDeHojas {
@@ -502,34 +546,14 @@ export function datosDeTercetos(mesa: Mesa, partida: PartidaTercetos, visible: M
   const comun = lanceComoPartida(partida);
   const datos = datosDeHojas(mesa, { ...comun, indicaciones: lance.tipo === "pico-a-pico" ? undefined : partida.indicaciones },
     visible, p);
-  const nombre: Nombre = a => mesa.asientos[a]?.nombre ?? "";
   const propio = mesa.asientos[mesa.miAsiento].equipo;
-  const equipo: Equipo = e => e === propio ? "Nos" : "Ellos";
-  const cerrado = (l: ResumenLance): LanceDelReparto => {
-    const { totales } = resumirTantos(l.cobros);
-    return {
-      titulo: nombreDelLance(l),
-      resultado: (l.resultado.equipo === propio ? "Ganó tu equipo" : "Ganaron los rivales") + " por " + motivoDelCierre[l.resultado.motivo]
-        + ` · Nos ${l.puntos[propio]} · ${l.puntos[1 - propio]} Ellos`,
-      tantos: [propio, 1 - propio].map(e => equipo(e) + " " + (totales[e] > 0 ? "+" : "") + tantos(totales[e])).join(" · "),
-      historial: esElLance(l, lance) ? [] : l.acciones.map((_, i) => descripcionDeJugada(l.acciones, i, nombre)),
-      vueltas: filasDeVueltas(l.vueltas, equipo, nombre),
-      cobros: filasDeCobros(l.cobros, l.acciones, l.resultado, equipo, nombre),
-    };
-  };
-  const etiqueta = lance.tipo === "pico-a-pico" ? "Pico a pico · " + nombreDelLance(lance) : "Redondilla";
-  // El lance en la mesa ya archivado muestra sus vueltas en su apartado del reparto.
-  const archivado = partida.historialLances.some(l => esElLance(l, lance));
-  return {
-    ...datos,
-    vueltas: archivado ? [] : datos.vueltas,
-    encabezado: `Reparto ${partida.manoNumero} · ${etiqueta} · Vuelta ${visible.vuelta}`,
-    reparto: partida.historialLances.map(cerrado),
-  };
+  return datosDelReparto(datos, partida.manoNumero, visible.vuelta, lance, partida.historialLances,
+    a => mesa.asientos[a]?.nombre ?? "", e => e === propio ? "Nos" : "Ellos", propio,
+    e => e === propio ? "Ganó tu equipo" : "Ganaron los rivales");
 }
 
-/** La respuesta de `/api/salon/mesas/<id>`: el tablero público, sin el punto de vista de ningún jugador. */
-export interface MesaObservada extends ResumenMesa {
+/** Datos de la mesa pública, independientes del reparto y de quién la está mirando. */
+interface DatosPublicosDeMesa {
   asientos: { asiento: number; equipo: number; tipo: "humano" | "computadora"; nombre: string }[];
   estado: "en-juego" | "terminada" | "interrumpida";
   cierreChico?: { ganador: 0 | 1; salida?: { asiento: number; motivo: "abandonada" | "desconectada" } };
@@ -537,8 +561,14 @@ export interface MesaObservada extends ResumenMesa {
   versionReglas?: number;
   politica?: string;
   edicionModelo?: { nombre: string; publicado?: string };
+}
+
+export interface MesaObservadaSimple extends ResumenMesa, DatosPublicosDeMesa {
   tablero: Omit<ReturnType<typeof tableroEspectador>, "resumenTantos"> & { resumenTantos?: ResumenTantos };
 }
+
+export type MesaObservadaTercetos = ResumenMesaTercetos & DatosPublicosDeMesa & ReturnType<typeof tercetosEspectador>;
+export type MesaObservada = MesaObservadaSimple | MesaObservadaTercetos;
 
 const tituloObservada = { "en-juego": "La mano en juego", terminada: "Partida terminada", interrumpida: "Partida interrumpida" };
 
@@ -568,7 +598,10 @@ function resumenDeLaMano(m: MesaObservada, nombre: Nombre) {
     const ganador = ganadorDelChicoObservado(m);
     return ganador === null ? "Terminó la partida." : "Ganó el equipo " + (ganador + 1) + ".";
   }
-  if (m.tablero.resultado) return "El equipo " + (m.tablero.resultado.equipo + 1) + " ganó la mano.";
+  if (m.tablero.resultado) {
+    const juego = m.modo !== "3v3" ? "la mano" : m.lance.tipo === "redondilla" ? "la redondilla" : "el duelo " + m.lance.duelo;
+    return `El equipo ${m.tablero.resultado.equipo + 1} ganó ${juego}.`;
+  }
   const frase = fraseEnElAire(m.tablero.indicaciones, m.tablero.acciones.length);
   if (frase) return descripcionDeIndicacion(frase, nombre);
   const { acciones } = m.tablero;
@@ -581,10 +614,16 @@ function resumenDeLaMano(m: MesaObservada, nombre: Nombre) {
  */
 export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?: boolean; cierrePresentado?: true } = {}): MesaVisible {
   const t = m.tablero;
+  const tercetos = m.modo === "3v3" ? m : undefined;
   const nombre: Nombre = a => m.asientos[a]?.nombre ?? "";
-  const { cerrada, vuelta, numeroVuelta } = vueltaEnMesa(t, m.asientos.length, nombre);
+  const { cerrada, vuelta, numeroVuelta } = vueltaEnMesa(t, tercetos?.lance.activos.length ?? m.asientos.length, nombre);
   const ganador = cerrada?.resultado.tipo === "ganada" ? cerrada.resultado.asiento : null;
-  const jugadas = t.acciones.filter(a => a.tipo === "carta");
+  // Los seis recibieron cartas en el mismo reparto. Un cambio de duelo no repone sus dorsos.
+  const anteriores = tercetos?.historialLances ?? [];
+  const jugadas = [...anteriores.flatMap(l => l.acciones), ...t.acciones].filter(a => a.tipo === "carta");
+  const yaJugaron = new Set<number>(anteriores.flatMap(l => l.activos));
+  if (tercetos && t.resultado) for (const a of tercetos.lance.activos) yaJugaron.add(a);
+  const finReparto = m.estado === "terminada" || Boolean(t.resultado && (tercetos?.lance.tipo === "redondilla" || tercetos?.lance.duelo === 3));
   const asientos = m.asientos.map((a): AsientoVisible => {
     const equipo = a.equipo === 1 ? 1 : 0;
     const jugada = vuelta?.jugadas.find(j => j.asiento === a.asiento)?.carta ?? null;
@@ -602,11 +641,11 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
       jugada,
       ganadora: jugada !== null && ganador === a.asiento,
       parda: jugada !== null && cerrada?.resultado.tipo === "parda",
-      turno: t.turnoDeCartas === a.asiento,
-      estadoPico: null,
+      turno: m.estado === "en-juego" && t.turnoDeCartas === a.asiento,
+      estadoPico: tercetos ? estadoDelPuesto(a.asiento, t.mano, tercetos.lance, yaJugaron, finReparto) : null,
     };
   });
-  const pareja = (e: number) => m.asientos.filter(a => a.equipo === e).map(a => a.nombre).join(" y ");
+  const integrantes = (e: number) => enLista(m.asientos.filter(a => a.equipo === e).map(a => a.nombre));
   let fin: FinDeMano | null = null;
   if ((!p.presentando || p.cierrePresentado) && m.estado !== "interrumpida" && (m.estado === "terminada" || t.resultado)) {
     const ganadorChico = ganadorDelChicoObservado(m);
@@ -621,6 +660,11 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
       tituloCobros: "Tantos de esta mano",
       pruebas: [],
     };
+    if (tercetos) {
+      const totales = finReparto ? resumirTantos([...anteriores.flatMap(l => l.cobros), ...t.cobros]).totales : resumen.totales;
+      fin.tituloCobros = finReparto ? "Tantos de este reparto" : "Tantos de este duelo";
+      fin.cobros = filasDeTotales(totales, 0, e => "Equipo " + (e + 1));
+    }
   }
   return {
     modalidad: m.modo,
@@ -634,14 +678,13 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
     puedeJugarCarta: false,
     legales: [],
     tanteador: {
-      texto: `${pareja(0)} ${m.puntos[0]} · ${m.puntos[1]} ${pareja(1)} · a ${m.meta}`,
+      texto: `${integrantes(0)} ${m.puntos[0]} · ${m.puntos[1]} ${integrantes(1)} · a ${m.meta}`,
       nos: m.puntos[0],
       ellos: m.puntos[1],
       meta: m.meta,
     },
     estado: { titulo: tituloObservada[m.estado], indicacion: resumenDeLaMano(m, nombre) },
-    lance: null,
-    etiquetaLance: null,
+    ...(tercetos ? rotulosDelLance(tercetos.lance, m.manoNumero, numeroVuelta) : { lance: null, etiquetaLance: null }),
     vuelta: numeroVuelta,
     // La frase del pie en el aire, la voz del paso que se presenta o la última en reposo.
     voces: vocesDelPaso(t, t.indicaciones, p.voz, nombre),
@@ -658,35 +701,59 @@ export interface ObservadaVersionada {
 }
 
 export function versionarObservada(mesa: MesaObservada): ObservadaVersionada {
-  return { version: mesa.tablero.acciones.length, manoNumero: mesa.manoNumero, indicaciones: mesa.tablero.indicaciones, mesa };
+  const anteriores = mesa.formato === "triples"
+    ? mesa.historialLances.reduce((n, archivo) => n + archivo.acciones.length + 1, 0) : 0;
+  return { version: anteriores + mesa.tablero.acciones.length, manoNumero: mesa.manoNumero,
+    indicaciones: mesa.tablero.indicaciones, mesa };
 }
 
-/** Mirar conserva sólo el tablero público al proyectar un prefijo de la secuencia compartida. */
+export function repartoDelVisor(m: MesaObservadaTercetos): RepartoDeTercetos {
+  return { manoNumero: m.manoNumero, puntos: m.puntos, terminado: m.estado === "terminada",
+    lance: m.lance, historialLances: m.historialLances, registro: m.tablero };
+}
+
+function tableroDelCorte(t: MesaObservada["tablero"], c: CorteDeLance,
+    archivo?: MesaObservadaTercetos["historialLances"][number]) {
+  const fuente = archivo ?? t;
+  const cobros = fuente.cobros.filter(cobro => c.cobros.some(p =>
+    p.motivo === cobro.motivo && p.equipo === cobro.equipo && p.tantos === cobro.tantos));
+  const flor = cobros.find(p => p.motivo === "flor");
+  return {
+    dador: t.dador, mano: t.mano, muestra: t.muestra,
+    acciones: fuente.acciones.slice(0, c.acciones.length), vueltas: [...c.vueltas], vueltaActual: c.vueltaActual,
+    indicaciones: archivo ? undefined : t.indicaciones?.slice(0, c.indicaciones?.length ?? 0),
+    cobros, comparacionFlor: flor?.comparacionFlor?.participantes ?? (flor && !archivo ? t.comparacionFlor : undefined),
+    indiceCobroLateral: c.indiceCobroLateral, resumenTantos: resumirTantos(cobros),
+    resultado: null, turnoDeCartas: null, valorTruco: c.valorTruco,
+  };
+}
+
+/** Mirar conserva sólo el tablero público al proyectar cada paso, también al pasar de un duelo al siguiente. */
 export const pasosDelEspectador: PasosNuevos<ObservadaVersionada | undefined> = (anterior, actual, _presencio, pendientes = []) => {
   if (!anterior || !actual || anterior.mesa.id !== actual.mesa.id || actual.mesa.estado === "interrumpida") return [];
+  const mesa = actual.mesa;
+  if (mesa.formato === "triples") {
+    if (anterior.mesa.formato !== "triples") return [];
+    return pasosDelReparto<ObservadaVersionada | undefined>(repartoDelVisor(anterior.mesa), repartoDelVisor(mesa), false, pendientes, {
+      actual, miAsiento: null, proyectar: ({ lance, numero, inicio, corte, cierre }) => {
+        const tablero = tableroDelCorte(mesa.tablero, corte, mesa.historialLances[numero]);
+        return versionarObservada({ ...mesa, estado: "en-juego", cierreChico: undefined, lance,
+          historialLances: mesa.historialLances.slice(0, numero), tablero: { ...tablero, resultado: cierre?.resultado ?? null },
+          puntos: cierre ? [...cierre.puntos] : puntosDelCorte(inicio, corte.cobros, mesa.meta) });
+      },
+    });
+  }
+  if (anterior.mesa.formato === "triples") return [];
   const misma = anterior.manoNumero === actual.manoNumero;
   const previo = misma ? anterior.mesa.tablero : undefined;
   const reparto = Boolean(anterior.mesa.tablero.resultado && actual.manoNumero === anterior.manoNumero + 1);
   if (!misma && !reparto) return [];
-  const mesa = actual.mesa;
-  const t = mesa.tablero;
   const inicio: [number, number] = [...anterior.mesa.puntos];
   for (const c of previo?.cobros ?? []) inicio[c.equipo] -= c.tantos;
-  const proyectar = (c: CorteDeLance): ObservadaVersionada => {
-    const tablero = {
-      ...t, acciones: t.acciones.slice(0, c.acciones.length), vueltas: [...c.vueltas], vueltaActual: c.vueltaActual,
-      indicaciones: t.indicaciones?.slice(0, c.indicaciones?.length ?? 0),
-      cobros: t.cobros.filter(cobro => c.cobros.some(p => p.motivo === cobro.motivo && p.equipo === cobro.equipo && p.tantos === cobro.tantos)),
-      comparacionFlor: c.cobros.some(p => p.motivo === "flor") ? t.comparacionFlor : undefined,
-      indiceCobroLateral: c.indiceCobroLateral,
-      resumenTantos: undefined,
-      resultado: null, turnoDeCartas: null, valorTruco: c.valorTruco,
-    };
-    return versionarObservada({ ...mesa, tablero, estado: "en-juego", cierreChico: undefined, puntos: puntosDelCorte(inicio, c.cobros, mesa.meta) });
-  };
-  return pasosDeLance(previo, t, {
-    cantidad: mesa.asientos.length, miAsiento: null, proyectar, final: actual, enVivo: true, reparto,
-    cierraChico: mesa.estado === "terminada" && anterior.mesa.estado !== "terminada",
+  return pasosDeLance(previo, mesa.tablero, { cantidad: mesa.asientos.length, miAsiento: null,
+    proyectar: corte => versionarObservada({ ...mesa, tablero: tableroDelCorte(mesa.tablero, corte),
+      estado: "en-juego", cierreChico: undefined, puntos: puntosDelCorte(inicio, corte.cobros, mesa.meta) }),
+    final: actual, enVivo: true, reparto, cierraChico: mesa.estado === "terminada" && anterior.mesa.estado !== "terminada",
   }, pendientes);
 };
 
@@ -716,13 +783,20 @@ export function datosDelEspectador(m: MesaObservada, visible: MesaVisible): Dato
   const t = m.tablero;
   const nombre: Nombre = a => m.asientos[a]?.nombre ?? "";
   const equipo: Equipo = e => "Equipo " + (e + 1);
-  return {
+  const datos: DatosDeHojas = {
     encabezado: "Mano " + m.manoNumero + " · Vuelta " + visible.vuelta,
-    historial: historialDeMano(t as Pick<VistaOnline, "acciones" | "cobros">, t.indicaciones, nombre),
+    historial: historialDeMano(t, t.indicaciones, nombre),
     vueltas: filasDeVueltas(t.vueltas, equipo, nombre),
     cuenta: null,
     cobrados: visible.fin
       ? { titulo: visible.fin.tituloCobros, filas: visible.fin.cobros }
       : { titulo: "Tantos cobrados", filas: filasDeCobros(t.resumenTantos?.cobros ?? t.cobros, t.acciones, t.resultado, equipo, nombre) },
   };
+  if (m.modo !== "3v3") return datos;
+  // La API archiva sólo los duelos anteriores, aun en la última lectura del reparto.
+  const historial: ResumenLance[] = [...m.historialLances];
+  if (t.resultado) historial.push({ ...m.lance, resultado: t.resultado, acciones: t.acciones,
+    vueltas: t.vueltas, cobros: t.cobros, puntos: m.puntos });
+  return datosDelReparto(datos, m.manoNumero, visible.vuelta, m.lance, historial, nombre, equipo, 0,
+    e => "Ganó el equipo " + (e + 1));
 }

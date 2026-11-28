@@ -5,16 +5,18 @@
 // atajos de teclado, las animaciones con reducir movimiento y el modo liviano guardado. Con `CAPTURAS_MESA`
 // guarda capturas a 375 × 760, 360 × 640 y 1280 × 800.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, expect as expectBase } from "@playwright/test";
 import { canto } from "@eltruco/cliente/cantos.ts";
 import { nombrar } from "@eltruco/cliente/textos.ts";
 import { aplicarOnline, iniciarOnline, marcadorOnline, vistaOnline } from "@eltruco/motor/mesa-online.ts";
-import { tableroEspectador } from "../api/tablero-espectador.ts";
+import { tableroEspectador, tercetosEspectador } from "../api/tablero-espectador.ts";
 import { repartida, tras } from "../tests/unit/fixtures/audio-publico.ts";
 import { florAlMazo } from "../tests/fixtures/duelo-mazo.ts";
 import { reparto as repartoConFlores } from "../tests/fixtures/flor-querida.ts";
+import pico from "../tests/fixtures/pico-tercetos-v2.json" with { type: "json" };
 import { mesaDe } from "../tests/unit/fixtures/app-mesa.ts";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
 
@@ -32,6 +34,7 @@ const titulo = (p, name) => p.getByRole("heading", { level: 1, name, exact: true
 const movil = { width: 375, height: 760 };
 const minima = { width: 360, height: 640 };
 const escritorio = { width: 1280, height: 800 };
+const salonV2 = "/api/salon/mesas?vista=2";
 const cartasEnMano = p => p.locator('[data-testid^="carta-"]');
 
 async function pagina(viewport = movil, opciones = {}) {
@@ -41,11 +44,11 @@ async function pagina(viewport = movil, opciones = {}) {
   return p;
 }
 
-async function capturar(p, nombre, { asentar = true } = {}) {
-  if (!capturas) return;
+async function capturar(p, nombre, { asentar = true, directorio = capturas } = {}) {
+  if (!directorio) return;
   // El reparto y la hoja se animan: la captura espera a que se asienten, salvo la que quiere el movimiento.
   if (asentar) await p.waitForTimeout(1_200);
-  await p.screenshot({ path: join(capturas, nombre + ".png") });
+  await p.screenshot({ path: join(directorio, nombre + ".png") });
 }
 
 async function api(p, ruta) {
@@ -600,7 +603,7 @@ async function probarEspectador() {
   await expect(clara.getByText("👁 Mirando", { exact: true })).toBeVisible(espera);
   await expect(boton(clara, "Volver al salón")).toBeVisible();
   // El tanteador nombra a cada pareja con los nombres del salón.
-  const { asientos, meta } = await api(clara, "/api/salon/mesas/" + id);
+  const { asientos, meta } = await api(clara, "/api/salon/mesas/" + id + "?vista=2");
   const pareja = e => asientos.filter(a => a.equipo === e).map(a => a.nombre).join(" y ");
   // Entre las piezas del tanteador van espacios duros (\u00a0): `\s` los acepta.
   const tanteador = `^${pareja(0)} \\d+ · \\d+ ${pareja(1)} · a ${meta}$`.replaceAll(" ", "\\s");
@@ -676,8 +679,8 @@ async function probarAudioDelVisor() {
     let estado = repartida;
     await p.route("**/api/jugador", r => r.fulfill({ json: { id: "espectadora", nombre: "Eva", salonHabilitado: true } }));
     await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: "espectadora", mesas: [] } }));
-    await p.route("**/api/salon/mesas", r => r.fulfill({ json: { mesas: [resumen] } }));
-    await p.route("**" + ruta, r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
+    await p.route("**" + salonV2, r => r.fulfill({ json: { versionVista: 2, mesas: [resumen] } }));
+    await p.route("**" + ruta + "?vista=2", r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
       vozDisponible: false, tablero: tableroEspectador(estado) } }));
 
     await registrarAudio(p);
@@ -703,6 +706,145 @@ async function probarAudioDelVisor() {
     assert.deepEqual(await clips(), grabaciones);
     await p.context().close();
   }
+}
+
+/** Identifica lo que Chromium llegó a reproducir, también si Expo entregó una URL blob. */
+async function archivosOidos(p, conocidos) {
+  const huellas = await p.evaluate(async () => Promise.all(window.reproducciones.map(async clip => {
+    if (clip.estado !== "sonando") return clip.estado;
+    if (!clip.huella) {
+      const r = await fetch(clip.url);
+      if (!r.ok) throw new Error("No se pudo leer el audio: HTTP " + r.status);
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await r.arrayBuffer()));
+      clip.huella = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+    }
+    return clip.huella;
+  })));
+  return huellas.map(huella => conocidos.get(huella) ?? huella);
+}
+
+async function probarTercetosDelVisor() {
+  const id = "00000000-0000-4000-8000-000000000484";
+  const ruta = "/api/salon/mesas/" + id;
+  const medidas = process.env.TRUCO_MEDICIONES;
+  const directorio = capturas ?? (medidas && join(medidas, "visor-tercetos"));
+  if (directorio) mkdirSync(directorio, { recursive: true });
+  const asientos = Array.from({ length: 6 }, (_, asiento) => ({ asiento, equipo: asiento % 2,
+    tipo: "humano", nombre: `Jugador ${asiento + 1}` }));
+  const resumen = { id, modo: "3v3", formato: "triples", origen: "humana", humanos: 6, computadoras: 0,
+    manoNumero: 1, puntos: [10, 11], meta: pico.meta, ultimaActividad: new Date().toISOString() };
+  const voces = ["4/truco", "1/quiero", "5/mazo", "5/envido", "2/quiero", "5/envido-4", "2/envido-37",
+    "5/mazo", "0/flor", "3/flor", "3/contraflor-al-resto", "0/quiero", "0/flor-38"].map(v => "voces/" + v);
+  const conocidos = new Map([...voces, "efectos/naipe", "efectos/ficha", "efectos/festejo", "efectos/reparto"].map(archivo => {
+    const bytes = readFileSync(new URL("../app/assets/sonido/" + archivo + ".mp3", import.meta.url));
+    return [createHash("sha256").update(bytes).digest("hex"), archivo];
+  }));
+  // Cambian el dador y las dos flores del vector de pico. El truco querido suma los dos tantos
+  // que dejan el reparto siguiente en 12–11, con los seis mismos asientos.
+  const redondilla = structuredClone(pico.reparto);
+  [redondilla.manos[0][0], redondilla.manos[3][0]] = [redondilla.manos[3][0], redondilla.manos[0][0]];
+  for (const ancho of [minima, escritorio]) {
+    const p = await pagina(ancho, { reducedMotion: "reduce" });
+    const imagen = nombre => capturar(p, nombre + "-" + ancho.width + "x" + ancho.height, { directorio });
+    try {
+      let estado = iniciarOnline({ ...redondilla, mano: 4, dador: 3, reglaFlor: "inmediata-v2" }, resumen.puntos, pico.meta, 1);
+      let manoNumero = 1, cortada = false;
+      await p.route("**/api/jugador", r => r.fulfill({ json: { id: "espectadora", nombre: "Eva", salonHabilitado: true } }));
+      await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: "espectadora", mesas: [] } }));
+      await p.route("**" + salonV2, r => r.fulfill({ json: { versionVista: 2, mesas: [resumen] } }));
+      await p.route("**" + ruta + "?vista=2", r => {
+        if (cortada) return r.fulfill({ status: 503, json: { error: "Sin conexión" } });
+        const puntos = marcadorOnline(estado), ganador = puntos.indexOf(pico.meta);
+        return r.fulfill({ json: { ...resumen, manoNumero, puntos, asientos, vozDisponible: true,
+          estado: ganador < 0 ? "en-juego" : "terminada", ...(ganador >= 0 && { cierreChico: { ganador } }),
+          ...tercetosEspectador(estado) } });
+      });
+      await p.route("**" + ruta + "/voz?vista=2", r => {
+        assert.equal(r.request().method(), "POST");
+        return r.fulfill({ json: { enlace: "https://discord.example/invitacion", vence: new Date(Date.now() + 60_000).toISOString() } });
+      });
+      await registrarAudio(p);
+      await p.goto("/jugar/");
+      const fila = p.getByTestId("mesa-" + id);
+      await expect(fila).toContainText("Tercetos");
+      await boton(fila, "Mirar").click();
+      await expect(p.getByTestId("etiqueta-lance")).toHaveText("Reparto 1 · Redondilla · Vuelta 1");
+      await expect(p.locator('[data-testid="mesa"] canvas')).toBeVisible();
+      const rotulo = a => p.getByLabel(new RegExp("^Jugador " + (a + 1) + ","));
+      for (const { asiento } of asientos) await expect(rotulo(asiento)).toBeInViewport();
+      await expect(rotulo(4)).toHaveAttribute("aria-label", /tiene el turno/);
+      await expect(p.getByText("Muestra · " + nombrar(redondilla.muestra), { exact: true })).toBeVisible();
+      const privados = ['[data-testid^="carta-"]', '[data-testid^="globo-senas-"]', '[data-testid="cara-sena"]',
+        '[data-testid="pildora-senas"]', '[data-testid="pedido-del-pie"]', '[data-testid="frases-pie"]', '[aria-label="Cantos"]'];
+      await observar(p, privados.join(", "));
+      const cuenta = () => p.evaluate(() => window.reproducciones.length);
+      assert.equal(await cuenta(), 0);
+      await imagen("visor-redondilla");
+
+      estado = [{ asiento: 4, tipo: "truco" }, { asiento: 1, tipo: "quiero" },
+        { asiento: 4, tipo: "carta", carta: "copas-12" }, { asiento: 5, tipo: "mazo" }].reduce(tras, estado);
+      const fin = p.getByTestId("fin-de-mano");
+      await expect(fin).toContainText("Tantos de este reparto");
+      const oidos = () => archivosOidos(p, conocidos);
+      const palabras = async () => (await oidos()).filter(a => !a.startsWith("efectos/"));
+      await expect.poll(palabras).toEqual(voces.slice(0, 3));
+      assert.equal((await oidos()).filter(a => a === "efectos/naipe").length, 1);
+      assert.deepEqual(marcadorOnline(estado), pico.puntosInicio);
+
+      manoNumero = pico.numero;
+      estado = iniciarOnline(pico.reparto, pico.puntosInicio, pico.meta, manoNumero);
+      await expect(p.getByTestId("etiqueta-lance")).toHaveText("Pico a pico · Duelo 1 de 3");
+      for (const { asiento } of asientos) {
+        await expect(rotulo(asiento)).toBeInViewport();
+        const turno = 1 + ((asiento - pico.reparto.mano + 6) % 3);
+        await expect(rotulo(asiento)).toHaveAttribute("aria-label", new RegExp(turno === 1 ? "En duelo" : "Duelo " + turno));
+      }
+      await imagen("visor-pico-asiento-0-en-espera");
+      if (ancho === escritorio) {
+        await boton(p, "Abrir voz de la mesa").click();
+        await expect(boton(p, "Entrar a Discord ↗")).toBeVisible();
+      }
+      estado = pico.acciones.slice(0, 2).reduce(tras, estado);
+      await expect.poll(palabras).toEqual(voces.slice(0, 7));
+      await expect(p.getByTestId("globo-voz-2")).toContainText("37 de envido");
+
+      // Se pierde una carta durante el corte. La lectura al volver ya la muestra, en silencio.
+      cortada = true;
+      await expect(p.getByText("Reconectando…", { exact: true })).toBeVisible();
+      const antes = await cuenta();
+      estado = tras(estado, { asiento: 5, tipo: "carta", carta: "bastos-01" });
+      cortada = false;
+      await expect(p.getByText("Reconectando…", { exact: true })).toHaveCount(0);
+      await expect(rotulo(2)).toHaveAttribute("aria-label", /tiene el turno/);
+      assert.equal(await cuenta(), antes);
+
+      // Una sola respuesta contiene la carta siguiente, el archivo del duelo 1 y la victoria en el 2.
+      estado = [{ asiento: 2, tipo: "carta", carta: "espadas-06" }, ...pico.acciones.slice(2)].reduce(tras, estado);
+      await expect(fin.getByRole("heading", { name: "El equipo 1 ganó el chico." })).toBeVisible({ timeout: 60_000 });
+      await expect(fin).toContainText("Tantos de este reparto");
+      await expect(fin.getByRole("button")).toHaveCount(0);
+      await expect(fin.getByRole("img")).toHaveCount(0);
+      await expect.poll(palabras).toEqual(voces);
+      assert.equal((await oidos()).filter(a => a === "efectos/naipe").length, 2);
+      await imagen("visor-pico-cierre-temprano");
+      if (ancho === minima) await p.getByRole("tab", { name: "Reparto" }).click();
+      const reparto = p.getByTestId("hoja-mano");
+      for (const duelo of [1, 2]) await expect(reparto.getByRole("heading", { name: "Duelo " + duelo + " de 3" })).toHaveCount(1);
+      await expect(reparto.getByRole("heading", { name: "Duelo 3 de 3" })).toHaveCount(0);
+      await expect(reparto).toContainText(nombrar("bastos-01"), { ignoreCase: true });
+      await expect(reparto).toContainText(nombrar("espadas-06"), { ignoreCase: true });
+      const alFinal = await cuenta();
+      await p.waitForResponse(r => new URL(r.url()).pathname === ruta);
+      assert.equal(await cuenta(), alFinal);
+      assert.deepEqual(await p.evaluate(() => window.vistos), []);
+    } catch (error) {
+      await imagen("falla-visor-tercetos").catch(() => {});
+      throw error;
+    } finally {
+      await p.context().close();
+    }
+  }
+  console.log("Mirar tercetos a 360 y 1280: seis voces por asiento, redondilla, pico con asientos en espera, reconexión silenciosa y cierre en el segundo duelo.");
 }
 
 /** Dos avisos en un mismo socket abierto: la segunda lectura no cancela la presentación de la primera. */
@@ -1076,7 +1218,7 @@ async function probarPrivacidad() {
 
 const todos = {
   probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarAudioDelVisor, probarAvisosSuperpuestos, probarEscritorio,
-  probarAnimaciones, probarAbandono, probarEsperaYCobro,
+  probarTercetosDelVisor, probarAnimaciones, probarAbandono, probarEsperaYCobro,
 };
 try {
   for (const [nombre, caso] of Object.entries(todos)) {

@@ -245,7 +245,8 @@ async function probarVencimiento(viewport) {
 }
 
 async function capturaTercetos(p, nombre) {
-  const dir = process.env.CAPTURAS_MESA;
+  const medidas = process.env.TRUCO_MEDICIONES;
+  const dir = process.env.CAPTURAS_MESA || (medidas && join(medidas, "capturas-tercetos"));
   if (!dir) return;
   await mkdir(dir, { recursive: true });
   await p.screenshot({ path: join(dir, nombre + ".png") });

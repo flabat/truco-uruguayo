@@ -1,6 +1,14 @@
 import type { VistaOnline } from "@eltruco/motor/mesa-online.ts";
 import { nombrar } from "./textos.ts";
 
+/** Los recibos anteriores limpiaban el paño al cerrar. Las cartas jugadas siguen en el historial público. */
+export function vueltaAlCerrar(v: Pick<VistaOnline, "acciones" | "vueltas"> & { vueltaActual?: VistaOnline["vueltaActual"] }) {
+  if (v.vueltaActual?.jugadas.length) return v.vueltaActual;
+  const cerradas = v.vueltas.reduce((n, vuelta) => n + vuelta.jugadas.length, 0);
+  const jugadas = v.acciones.flatMap(a => a.tipo === "carta" ? [{ asiento: a.asiento, carta: a.carta }] : []).slice(cerradas);
+  return jugadas.length ? { salida: jugadas[0].asiento, jugadas } : null;
+}
+
 export function vueltaEnMesa(v: Pick<VistaOnline, "vueltaActual" | "vueltas" | "resultado">,
     participantes: number, nombre: (asiento: number) => string) {
   const cerrada = !v.vueltaActual?.jugadas.length && (!v.resultado || v.resultado.motivo === "vueltas")
