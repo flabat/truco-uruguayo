@@ -6,7 +6,7 @@ import { directorioVigente } from "../../app/src/salon/actividad.ts";
 import { cuerpoDeMesaNueva, modalidadesOfrecidas, textoDeMeta } from "../../app/src/salon/mesa-nueva.ts";
 import { destinoDeEnlace, destinoPendiente, enlaceParaCompartir, rutaDe, tokenDeInvitacion } from "../../app/src/salon/enlaces.ts";
 import { faltanParaRepartir, papelDelAsiento } from "../../app/src/salon/asientos.ts";
-import { agruparMisMesas, estadoDeMiMesa } from "../../app/src/salon/mis-mesas.ts";
+import { estadoDeMiMesa, misMesasVisibles } from "../../app/src/salon/mis-mesas.ts";
 import { crearConsulta, type Lectura, type VistaConsulta } from "../../app/src/salon/consulta.ts";
 import { compartirInvitacion } from "../../app/src/salon/compartir.ts";
 
@@ -117,7 +117,6 @@ test("la sala dice cuántos faltan y qué papel tiene cada asiento", () => {
   assert.equal(papelDelAsiento({ modo: "2v2", miAsiento: 0 }, asiento(3)), "Equipo 2");
 });
 
-const ahora = Date.parse("2026-11-20T12:00:00Z");
 const mesaPropia = (id: string, ultimaActividad: string | null, teToca = false): MesaRetomable => ({
   id, ultimaActividad, teToca, modo: "1v1", participantes: [], mano: null, puntos: null, meta: 40,
 });
@@ -133,25 +132,26 @@ test("antes del reparto distingue un asiento libre de una mesa lista para jugar"
   }
 });
 
-test("sin mesas no ofrece volver y una sola siempre queda a la vista, aunque sea antigua o sin fecha", () => {
-  assert.deepEqual(agruparMisMesas([], ahora), { visibles: [], anteriores: [] });
-  for (const fecha of [null, "2024-11-20T12:00:00Z"]) {
-    const unica = mesaPropia("unica", fecha);
-    assert.deepEqual(agruparMisMesas([unica], ahora), { visibles: [unica], anteriores: [] });
+test("el resumen ocupa hasta tres filas y la lista completa incluye todas", () => {
+  for (const cantidad of [0, 1, 3, 4, 80]) {
+    const mesas = Array.from({ length: cantidad }, (_, i) => mesaPropia(String(i), null));
+    assert.deepEqual(misMesasVisibles(mesas, false), mesas.slice(0, 3));
+    assert.deepEqual(misMesasVisibles(mesas, true), mesas);
   }
 });
 
-test("entre varias mesas prioriza el turno en las recientes y pliega desde siete días exactos", () => {
+test("los turnos antiguos preceden a las demás mesas y cada grupo conserva los empates y deja al final las fechas ausentes", () => {
   const espera = mesaPropia("espera", "2026-11-20T11:59:00Z");
-  const primera = mesaPropia("primera", "2026-11-19T12:00:00Z", true);
-  const segunda = mesaPropia("segunda", "2026-11-18T12:00:00Z", true);
-  const reciente = mesaPropia("reciente", "2026-11-13T12:00:00.001Z");
-  const anterior = mesaPropia("anterior", "2026-11-13T12:00:00Z", true);
-  const sinFecha = mesaPropia("legada", null);
-  assert.deepEqual(agruparMisMesas([espera, primera, segunda, reciente, anterior, sinFecha], ahora), {
-    visibles: [primera, segunda, espera, reciente], anteriores: [anterior, sinFecha],
-  });
-  assert.deepEqual(agruparMisMesas([anterior, sinFecha], ahora), { visibles: [], anteriores: [anterior, sinFecha] });
+  const otraEspera = mesaPropia("otra espera", "2026-10-03T08:00:00Z");
+  const turno = mesaPropia("turno", "2026-11-19T12:00:00Z", true);
+  const mismoTurno = mesaPropia("misma fecha", turno.ultimaActividad, true);
+  const turnoAntiguo = mesaPropia("turno antiguo", "2024-10-10T12:00:00Z", true);
+  const turnoSinFecha = mesaPropia("turno sin fecha", null, true);
+  const sinFecha = mesaPropia("sin fecha", null);
+  const mesas = Object.freeze([turnoSinFecha, sinFecha, otraEspera, turnoAntiguo, turno, espera, mismoTurno]);
+
+  assert.deepEqual(misMesasVisibles(mesas, false), [turno, mismoTurno, turnoAntiguo]);
+  assert.deepEqual(misMesasVisibles(mesas, true), [turno, mismoTurno, turnoAntiguo, turnoSinFecha, espera, otraEspera, sinFecha]);
 });
 
 function consultaDePrueba(respuestas: Array<Lectura<number> | Error>) {
