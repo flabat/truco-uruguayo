@@ -8,9 +8,12 @@ Ana deja un duelo en el teléfono y crea una mesa de parejas en la computadora. 
 | --- | --- |
 | Ninguna | Crear mesa y las opciones habituales del salón. |
 | Una | **Volver a mi mesa** abre el asiento en un toque. La modalidad, los participantes disponibles y el estado permiten reconocerla, incluso si quedó pendiente hace tiempo. |
-| Varias | **Mis mesas** permite elegir. Las partidas recientes en las que la persona tiene una decisión aparecen primero. Dentro de cada grupo se usa la última actividad. |
+| Dos o tres | **Mis mesas** muestra una fila por mesa. **Continuar** abre el asiento elegido. |
+| Cuatro o más | El resumen muestra las tres primeras. **Ver mis N mesas** abre la lista completa en el mismo lugar del salón. **Volver al resumen** vuelve a mostrar tres. |
 
-Una sala con asientos libres dice **Esperando jugadores**. Cuando se ocupa el último asiento y queda pendiente el primer reparto, dice **Lista para jugar**. Una partida empezada muestra el número de mano y el tanteador desde el equipo del jugador. **Te toca** indica que tiene una decisión en esa mano. Para varias mesas, **Mesas anteriores** agrupa las que llevan al menos siete días sin actividad o tienen fecha desconocida. El grupo se puede desplegar. El plazo ordena la pantalla y conserva el asiento.
+**Te toca** indica que el jugador tiene una decisión pendiente. Estas mesas van primero, incluso si la mano empezó hace tiempo. Dentro de cada grupo, la actividad más reciente va primero y las mesas sin fecha quedan al final. El resumen y la lista completa comparten ese orden. [Diseño del salón](https://github.com/flabat/truco-uruguayo/issues/490)
+
+Una sala con asientos libres dice **Esperando jugadores**. Cuando se ocupa el último asiento y queda pendiente el primer reparto, dice **Lista para jugar**. Una partida empezada muestra el número de mano y el tanteador desde el equipo del jugador.
 
 ## Implementación
 
@@ -24,6 +27,6 @@ Una sala con asientos libres dice **Esperando jugadores**. Cuando se ocupa el ú
 Capturas de Eva al ingresar desde un navegador nuevo con un duelo, una sala en espera y una mesa de parejas. [Teléfono](../capturas/mis-mesas-movil.png) · [Escritorio](../capturas/mis-mesas-escritorio.png)
 
 - Ingresar con la misma cuenta en dos navegadores con almacenamiento independiente. Crear o abrir una mesa en uno, recuperarla en el otro y comprobar que ambos ven las jugadas.
-- Probar cero, una y varias mesas, una sala sin reparto, un chico terminado y una mesa anterior. Verificar que se puede elegir el destino por teclado y a ancho de teléfono.
+- Probar cero, una, tres, cuatro y muchas mesas, una sala sin reparto, un chico terminado y un turno antiguo. Abrir y cerrar la lista por teclado y verificar que cada fila lleve a su mesa a ancho de teléfono y de escritorio.
 - Comprobar que otra cuenta solo ve sus propios asientos en **Mis mesas**. Mirar una mesa pública no agrega un asiento. Un ingreso mediante invitación sigue llevando a la invitación.
 - Ejecutar las pruebas del proyecto y la pila local de Docker sobre el commit que se presenta a revisión.
