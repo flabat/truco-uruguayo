@@ -54,7 +54,7 @@ export function HojaVoz({ ruta, disponible, espectador, exhibicion }: {
           <Text style={estilosDeHoja.nota}>
             Sala abierta. Cualquier persona con acceso a la categoría Mesas puede entrar y escuchar.
             {espectador ? " Jugadores y espectadores pueden conversar." : ""}
-            {exhibicion ? " Las computadoras juegan sin audio." : ""}
+            {exhibicion ? " Los cantos se escuchan en la mesa. Discord sirve para conversar." : ""}
           </Text>
           <View style={estilosDeHoja.botones}>
             <BotonDeHoja alPresionar={() => void preparar()} deshabilitado={pendiente}>

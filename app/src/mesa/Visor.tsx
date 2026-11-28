@@ -27,7 +27,7 @@ const acciones: AccionesMesa = {
 /** Mirar una mesa del salón con la misma mesa del jugador, sin mano, sin Cantos y sin señas. */
 export function Visor({ id }: { id: string }) {
   const ruta = "/api/salon/mesas/" + encodeURIComponent(id);
-  const { datos, estado, reintentar } = useConsulta<MesaObservada>(ruta, 2000);
+  const { datos, estado, reconexion, reintentar } = useConsulta<MesaObservada>(ruta, 2000);
   const { preferencias, cargadas, cambiar, reducirMovimiento, liviano } = usePreferencias();
   const [eventos] = useState(crearEventos);
   useEfectos(eventos, cargadas && preferencias.hapticos, datos?.asientos.length ?? 0);
@@ -38,7 +38,7 @@ export function Visor({ id }: { id: string }) {
   const [guardado, guardar] = useState(seguimientoInicial);
   const seguimiento = seguirConsulta(guardado, estado, datos?.manoNumero);
   if (seguimiento !== guardado) guardar(seguimiento);
-  const { partida, voz } = useColaDePresentacion(recibida, false, seguimiento.reconexion, pasosDelEspectador,
+  const { partida, voz } = useColaDePresentacion(recibida, false, reconexion + seguimiento.reconexion, pasosDelEspectador,
     { liviano, alEvento: eventos.emitir, miAsiento: null, nombre });
 
   if (estado === "cargando" && !datos) return <Cargando />;
