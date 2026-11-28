@@ -1,6 +1,6 @@
 import { nombreDeModo, participantesMesa, type ResumenMesa } from "@eltruco/cliente/salon.ts";
 import { router, type Href } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import type { Jugador } from "../api/cliente.ts";
 import { EnlaceTexto, Hoja, Pano } from "../componentes/salon.tsx";
@@ -9,6 +9,7 @@ import { useSesion } from "../ingreso/contexto.tsx";
 import { mirarMesa } from "../mesa/entrada.tsx";
 import { usePrecargaDeMesa } from "../precarga/usePrecargaDeMesa.ts";
 import { colores, fuentes } from "../tema.ts";
+import { directorioVigente } from "./actividad.ts";
 import { crearAvisoDeComunidad, discordComunidad } from "./comunidad.ts";
 import { MisMesas } from "./MisMesas.tsx";
 import { contar, guardadoDelDispositivo } from "./plataforma.ts";
@@ -50,11 +51,21 @@ export function Salon({ jugador }: { jugador: Jugador }) {
   usePrecargaDeMesa();
   const { reintentar: recargarSesion } = useSesion();
   const habilitado = jugador.salonHabilitado === true;
-  const { datos, estado, reintentar } = useConsulta<{ mesas: ResumenMesa[] }>(habilitado ? "/api/salon/mesas" : null, 15_000);
+  // Comparar las fechas de actividad con el reloj del servidor, incluso si el teléfono está desajustado.
+  const desfase = useRef(0);
+  const sincronizar = useCallback((fecha: number) => { desfase.current = fecha - Date.now(); }, []);
+  const { datos, estado, reintentar } = useConsulta<{ mesas: ResumenMesa[] }>(habilitado ? "/api/salon/mesas" : null, 15_000, sincronizar);
   useEffect(() => {
     if (estado === "sin-sesion") recargarSesion();
   }, [estado, recargarSesion]);
-  const mesas = datos?.mesas;
+  const [, actualizar] = useReducer((n: number) => n + 1, 0);
+  const ajuste = desfase.current;
+  const { vigentes: mesas, proximoVencimiento } = directorioVigente(datos?.mesas ?? [], Date.now() + ajuste);
+  useEffect(() => {
+    if (!Number.isFinite(proximoVencimiento)) return;
+    const timer = setTimeout(actualizar, Math.max(0, proximoVencimiento - (Date.now() + ajuste)));
+    return () => clearTimeout(timer);
+  }, [proximoVencimiento, ajuste]);
   const error = estado === "error" || estado === "no-disponible";
 
   return (
@@ -76,8 +87,8 @@ export function Salon({ jugador }: { jugador: Jugador }) {
               <Boton variante="secundario" onPress={reintentar}>Reintentar</Boton>
             </>
           ) : null}
-          {habilitado && estado === "listo" && mesas?.length === 0 ? <Parrafo suave>Todavía no hay mesas en juego.</Parrafo> : null}
-          {habilitado && mesas && mesas.length > 0 && estado !== "no-disponible" ? (
+          {habilitado && estado === "listo" && mesas.length === 0 ? <Parrafo suave>Todavía no hay mesas en juego.</Parrafo> : null}
+          {habilitado && mesas.length > 0 && estado !== "no-disponible" ? (
             <View role="list" aria-label="Mesas públicas" style={estilos.lista}>
               {mesas.map((mesa, i) => {
                 const modo = nombreDeModo[mesa.modo];

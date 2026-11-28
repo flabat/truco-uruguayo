@@ -5,12 +5,14 @@
 // atajos de teclado, las animaciones con reducir movimiento y el modo liviano guardado. Con `CAPTURAS_MESA`
 // guarda capturas a 375 × 760, 360 × 640 y 1280 × 800.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, expect as expectBase } from "@playwright/test";
 import { canto } from "@eltruco/cliente/cantos.ts";
 import { nombrar } from "@eltruco/cliente/textos.ts";
 import { aplicarOnline, iniciarOnline, marcadorOnline, vistaOnline } from "@eltruco/motor/mesa-online.ts";
+import { tableroEspectador } from "../api/tablero-espectador.ts";
+import { repartida, tras } from "../tests/unit/fixtures/audio-publico.ts";
 import { florAlMazo } from "../tests/fixtures/duelo-mazo.ts";
 import { reparto as repartoConFlores } from "../tests/fixtures/flor-querida.ts";
 import { mesaDe } from "../tests/unit/fixtures/app-mesa.ts";
@@ -620,6 +622,73 @@ async function probarEspectador() {
   console.log("Espectador con la mesa nueva: 👁 Mirando, tanteador con las parejas, sin cartas ni Cantos, y vuelta al salón.");
 }
 
+/** El reproductor web debe arrancar los MP3 correctos después del gesto real que abre Mirar. */
+async function probarAudioDelVisor() {
+  const id = "00000000-0000-4000-8000-000000000480";
+  const ruta = "/api/salon/mesas/" + id;
+  const conCarta = tras(repartida, { tipo: "carta", asiento: 1, carta: "oros-07" });
+  const conTruco = tras(conCarta, { tipo: "truco", asiento: 2 });
+  for (const [origen, ancho] of [["humana", minima], ["exhibicion", escritorio]]) {
+    const p = await pagina(ancho);
+    const humana = origen === "humana";
+    const resumen = { id, modo: "2v2", formato: "pairs", origen, humanos: humana ? 4 : 0, computadoras: humana ? 0 : 4,
+      manoNumero: 1, puntos: [0, 0], meta: repartida.meta, ultimaActividad: new Date().toISOString() };
+    const asientos = mesaDe("2v2", 0).asientos.map(a => ({ ...a, tipo: humana ? "humano" : "computadora" }));
+    let estado = repartida;
+    await p.route("**/api/jugador", r => r.fulfill({ json: { id: "espectadora", nombre: "Eva", salonHabilitado: true } }));
+    await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: "espectadora", mesas: [] } }));
+    await p.route("**/api/salon/mesas", r => r.fulfill({ json: { mesas: [resumen] } }));
+    await p.route("**" + ruta, r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
+      vozDisponible: false, tablero: tableroEspectador(estado) } }));
+
+    // La precarga también descarga los MP3. Solo contamos play(), y exigimos que Chromium
+    // efectivamente inicie la reproducción. Dejamos el método original y su promesa intactos.
+    await p.addInitScript(() => {
+      window.reproducciones = [];
+      const reproducir = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        const clip = { url: this.src, volumen: this.volume, estado: "pendiente" };
+        window.reproducciones.push(clip);
+        const resultado = reproducir.call(this);
+        resultado.then(() => { clip.estado = "sonando"; }, error => { clip.estado = error.name; });
+        return resultado;
+      };
+    });
+    await p.goto("/jugar/");
+    const mirar = p.getByTestId("mesa-" + id).getByRole("button", { name: /^Mirar partida / });
+    await mirar.click();
+    await expect(p.getByText("Se repartieron las cartas.", { exact: true })).toBeVisible();
+    assert.deepEqual(await p.evaluate(() => window.reproducciones), []);
+
+    estado = conTruco; // Una sola lectura trae la carta y el canto.
+    await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
+    const clips = () => p.evaluate(() => window.reproducciones);
+    await expect.poll(async () => (await clips()).map(c => c.estado)).toEqual(["sonando", "sonando"]);
+    const grabaciones = await clips();
+    assert.deepEqual(grabaciones.map(c => c.volumen), [0.5, 1]);
+    for (const [i, archivo] of ["efectos/naipe.mp3", "voces/2/truco.mp3"].entries()) {
+      const bytes = await p.evaluate(async url => {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error("No se pudo leer el clip: HTTP " + r.status);
+        return Array.from(new Uint8Array(await r.arrayBuffer()));
+      }, grabaciones[i].url);
+      const esperado = readFileSync(new URL("../app/assets/sonido/" + archivo, import.meta.url));
+      assert.ok(esperado.equals(Buffer.from(bytes)), origen + " · " + archivo);
+    }
+
+    // El siguiente 200 trae los mismos objetos públicos serializados de nuevo. Al volver a entrar
+    // con el sonido ya habilitado, la carta y la voz forman parte del historial y siguen en silencio.
+    await p.waitForResponse(r => new URL(r.url()).pathname === ruta);
+    assert.deepEqual(await clips(), grabaciones);
+    await boton(p, "Volver al salón").click();
+    await mirar.click();
+    await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
+    await p.waitForResponse(r => new URL(r.url()).pathname === ruta);
+    assert.deepEqual(await clips(), grabaciones);
+    await p.context().close();
+  }
+}
+
 async function probarEscritorio() {
   const luis = await entrar("luis", escritorio);
   await crearMesa(luis, "1 contra 1", true);
@@ -911,7 +980,7 @@ async function probarPrivacidad() {
 }
 
 const todos = {
-  probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarEscritorio,
+  probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarAudioDelVisor, probarEscritorio,
   probarAnimaciones, probarAbandono, probarEsperaYCobro,
 };
 try {

@@ -199,6 +199,51 @@ async function probarDuelo() {
   return id;
 }
 
+/** El reloj del teléfono está adelantado. La fila vence entre dos respuestas del directorio. */
+async function probarVencimiento(viewport) {
+  const p = await pagina(viewport);
+  try {
+    await p.goto("/jugar/");
+    await ingresar(p, "clara");
+    await expect(titulo(p, "Mesas en juego")).toBeVisible(espera);
+    const servidor = Date.UTC(2026, 10, 28, 12);
+    const telefono = servidor + 86_400_000;
+    await p.clock.install({ time: telefono });
+    await p.clock.pauseAt(telefono + 1000);
+    const id = "67f1da44-f8ea-405e-b5a1-43448defb2d2";
+    let lecturas = 0;
+    await p.route("**/api/salon/mesas", r => {
+      lecturas++;
+      const ahora = servidor + (lecturas > 1 ? 15_000 : 0);
+      const fecha = lecturas > 1 ? ahora : servidor - 55_000;
+      return r.fulfill({ headers: { Date: new Date(ahora).toUTCString() }, json: { mesas: [{
+        id, modo: "2v2", formato: "pairs-private-senas", origen: "exhibicion",
+        humanos: 0, computadoras: 4, manoNumero: 1, puntos: [0,0], meta: 20,
+        ultimaActividad: new Date(fecha).toISOString(),
+      }] } });
+    });
+    await p.reload({ waitUntil: "domcontentloaded" });
+    // La carga de Expo y el pintado de React pueden requerir cuadros del reloj controlado.
+    const fila = p.getByTestId("mesa-" + id);
+    await expect(async () => {
+      await p.clock.runFor(50);
+      assert.ok(await fila.isVisible());
+    }).toPass(espera);
+    await p.clock.runFor(5100);
+    await expect(fila).toHaveCount(0);
+    await expect(p.getByRole("region", { name: "Mirar en vivo" }).getByText("Todavía no hay mesas en juego.")).toBeVisible();
+    assert.equal(lecturas, 1, "la fila desapareció antes del segundo sondeo");
+    await p.clock.runFor(10_000);
+    await expect(async () => {
+      await p.clock.runFor(50);
+      assert.ok(await fila.getByRole("button", { name: /^Mirar partida / }).isVisible());
+    }).toPass(espera);
+    assert.equal(lecturas, 2, "la nueva actividad se descubrió en el siguiente sondeo");
+  } finally {
+    await p.context().close();
+  }
+}
+
 async function probarParidadConJugar() {
   const eva = await pagina();
   const eventos = [];
@@ -349,6 +394,8 @@ try {
   const sala = await probarParidadConJugar();
   await probarMisMesasDesdeOtroDispositivo(parejas, duelo, sala);
   await probarCambioDeCuentaEntrePestanas(duelo);
+  await probarVencimiento({ width: 360, height: 760 });
+  await probarVencimiento({ width: 1280, height: 800 });
   console.log("App web verificada en /jugar/ · salón, crear mesa con señas al pie, invitación, mirar, volver a la mesa, enlaces viejos, precarga de cartas, ?crear=1, conteos, comunidad y aviso sin red.");
 } finally {
   await browser.close();

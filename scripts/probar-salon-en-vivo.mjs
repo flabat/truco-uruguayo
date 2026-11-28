@@ -17,12 +17,13 @@ export async function probarSalonEnVivo(pagina) {
         ["2v2", "pairs-private-senas", "Parejas", "exhibicion", 0, 4],
         ["3v3", "triples", "Tercetos", "humana", 4, 2],
       ];
+      const servidor = new Date("2026-11-28T12:00:00Z");
       const mesas = modos.map(([modo, formato, , origen, humanos, computadoras], i) => ({
         id: `a1168d21-befa-4169-ac76-4545a088890${i}`, modo, formato, origen, humanos, computadoras,
-        manoNumero: 3, puntos: [8, 4], meta: 30, ultimaActividad: new Date().toISOString(),
+        manoNumero: 3, puntos: [8, 4], meta: 30, ultimaActividad: servidor.toISOString(),
       }));
       let consultas = 0;
-      await p.clock.install();
+      await p.clock.install({ time: servidor });
       await p.route("**/api/jugador", r => r.fulfill({ json: { ...jugador, salonHabilitado: abierto } }));
       await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: jugador.id, mesas: [{
         id: "b2268d21-befa-4169-ac76-4545a0888905", modo: "1v1", participantes: [],
@@ -32,7 +33,7 @@ export async function probarSalonEnVivo(pagina) {
         consultas++;
         if (directorio === "cargando") await carga;
         if (directorio === "error") return r.fulfill({ status: 503, json: { error: "Sin conexión" } });
-        return r.fulfill({ json: { mesas: directorio === "vacio" ? [] : mesas } });
+        return r.fulfill({ headers: { Date: servidor.toUTCString() }, json: { mesas: directorio === "vacio" ? [] : mesas } });
       });
       await p.goto("/jugar/");
       const titulo = p.getByRole("heading", { level: 1, name: "Mesas en juego" });

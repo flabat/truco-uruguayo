@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { participantesMesa, type MesaRetomable } from "@eltruco/cliente/salon.ts";
+import { directorioVigente } from "../../app/src/salon/actividad.ts";
 import { cuerpoDeMesaNueva, modalidadesOfrecidas, textoDeMeta } from "../../app/src/salon/mesa-nueva.ts";
 import { destinoDeEnlace, destinoPendiente, enlaceParaCompartir, rutaDe, tokenDeInvitacion } from "../../app/src/salon/enlaces.ts";
 import { faltanParaRepartir, papelDelAsiento } from "../../app/src/salon/asientos.ts";
@@ -15,6 +16,19 @@ test("el salón compartido describe a los participantes", () => {
   assert.equal(participantesMesa({ origen: "exhibicion", humanos: 0, computadoras: 4 }), "Exhibición · Solo computadoras");
   assert.equal(participantesMesa({ origen: "humana", humanos: 1, computadoras: 3 }), "1 persona y 3 computadoras");
   assert.equal(participantesMesa({ origen: "humana", humanos: 2, computadoras: 1 }), "2 personas y 1 computadora");
+});
+
+test("el directorio vence cada mesa entre sondeos y la redescubre al recibir una actividad nueva", () => {
+  const inicio = Date.UTC(2026, 10, 28, 12);
+  const ultimaActividad = new Date(inicio).toISOString();
+  const humana = { origen: "humana", ultimaActividad } as const;
+  const expo = { origen: "exhibicion", ultimaActividad } as const;
+  const lista = [humana, expo];
+  assert.deepEqual(directorioVigente(lista, inicio + 60_000), { vigentes: lista, proximoVencimiento: inicio + 60_001 });
+  assert.deepEqual(directorioVigente(lista, inicio + 60_001), { vigentes: [humana], proximoVencimiento: inicio + 300_001 });
+  assert.deepEqual(directorioVigente(lista, inicio + 300_001), { vigentes: [], proximoVencimiento: Infinity });
+  const nueva = { ...humana, ultimaActividad: new Date(inicio + 301_000).toISOString() };
+  assert.deepEqual(directorioVigente([nueva], inicio + 315_000).vigentes, [nueva]);
 });
 
 test("2 contra 2 siempre lleva señas automáticas al pie", () => {
@@ -143,10 +157,14 @@ test("entre varias mesas prioriza el turno en las recientes y pliega desde siete
 function consultaDePrueba(respuestas: Array<Lectura<number> | Error>) {
   mock.timers.enable({ apis: ["setTimeout"] });
   const vistas: VistaConsulta<number>[] = [];
+  const nuevasBases: boolean[] = [];
   const etags: Array<string | null> = [];
   const consulta = crearConsulta<number>({
     intervalo: 1000,
-    alCambiar: vista => vistas.push(vista),
+    alCambiar: (vista, nuevaBase) => {
+      vistas.push(vista);
+      if (vista.estado === "listo") nuevasBases.push(nuevaBase);
+    },
     leer: async etag => {
       etags.push(etag);
       const r = respuestas.shift();
@@ -155,9 +173,41 @@ function consultaDePrueba(respuestas: Array<Lectura<number> | Error>) {
       return r;
     },
   });
-  return { consulta, vistas, etags };
+  return { consulta, vistas, etags, nuevasBases };
 }
 const pausa = () => new Promise(resolver => setImmediate(resolver));
+
+for (const recuperada of [200, 304] as const) {
+  test(`el visor toma una base silenciosa al abrir, reanudar y recuperarse con ${recuperada}`, async () => {
+    const primera = { estado: 200, datos: 1, etag: "a" } as const;
+    const siguiente = { estado: 200, datos: 2, etag: "b" } as const;
+    const base = recuperada === 304 ? { estado: 304 } as const : siguiente;
+    const { consulta, nuevasBases } = consultaDePrueba([
+      primera, siguiente, base, siguiente, new Error("red"), base, siguiente,
+    ]);
+    async function proxima() {
+      mock.timers.tick(1000);
+      await pausa();
+    }
+    try {
+      consulta.iniciar();
+      await pausa();
+      await proxima();
+      consulta.suspender();
+      consulta.reanudar();
+      await pausa();
+      await proxima();
+      await proxima();
+      consulta.reintentar();
+      await pausa();
+      await proxima();
+      assert.deepEqual(nuevasBases, [true, false, true, false, true, false]);
+    } finally {
+      consulta.detener();
+      mock.timers.reset();
+    }
+  });
+}
 
 test("la consulta del salón conserva los datos ante 304 y errores", async () => {
   const { consulta, vistas, etags } = consultaDePrueba([
