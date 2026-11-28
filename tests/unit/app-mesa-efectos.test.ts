@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pasosDeVueltas } from "@eltruco/cliente/presentacion-vueltas.ts";
 import type { PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
-import { aplicarOnline, iniciarOnline, vistaOnline, type EstadoOnline } from "@eltruco/motor/mesa-online.ts";
+import { vistaOnline, type EstadoOnline } from "@eltruco/motor/mesa-online.ts";
 import { tableroEspectador } from "../../api/tablero-espectador.ts";
-import { avanzar, colaInicial, enPantalla, eventosAlAbrir, eventosEnPantalla, recibir, type Evento, type Versionada } from "../../app/src/mesa/cola.ts";
+import { avanzar, colaInicial, enPantalla, eventosAlAbrir, eventosEnPantalla, recibir, type EntradaDeMesa, type Evento } from "../../app/src/mesa/cola.ts";
 import { pasosDelEspectador, versionarObservada, type MesaObservada } from "../../app/src/mesa/modelo.ts";
 import { partidaDe } from "./fixtures/app-mesa.ts";
+import { repartida, tras } from "./fixtures/audio-publico.ts";
 import { despacharEfectos, efectosDe, fraseDeCanto, type DestinoDeEfectos } from "../../app/src/mesa/efectos.ts";
 
 const carta = "1e" as never;
@@ -129,19 +130,6 @@ test("un canto sin clip no suena pero igual avisa si es para mí", () => {
   assert.deepEqual(efectosDe({ tipo: "canto", asiento: 1, texto: "Hola", paraMi: true }), { vibracion: "aviso" });
 });
 
-const repartida = iniciarOnline({
-  versionReparto: "online-1", dador: 0, mano: 1, muestra: "oros-01",
-  manos: [
-    ["espadas-07", "bastos-06", "copas-03"], ["oros-07", "copas-06", "bastos-01"],
-    ["bastos-07", "espadas-04", "copas-12"], ["espadas-03", "copas-01", "bastos-04"],
-  ],
-});
-
-function tras(estado: EstadoOnline, accion: Parameters<typeof aplicarOnline>[1]) {
-  const paso = aplicarOnline(estado, accion);
-  assert.ok(paso.ok);
-  return paso.estado;
-}
 const conNaipe = tras(repartida, { tipo: "carta", asiento: 1, carta: "oros-07" });
 const conTruco = tras(conNaipe, { tipo: "truco", asiento: 2 });
 const conQuiero = tras(conTruco, { tipo: "quiero", asiento: 1 });
@@ -158,7 +146,7 @@ function mirar(estado: EstadoOnline, origen: MesaObservada["origen"]) {
 }
 
 // Avanzar los pasos que ambas rutas entregan a la pantalla y registrar cada llamada al reproductor.
-function comprobarAudioEnVivo<T extends Versionada>(proyectar: (estado: EstadoOnline) => T,
+function comprobarAudioEnVivo<T extends EntradaDeMesa | undefined>(proyectar: (estado: EstadoOnline) => T,
     pasos: PasosNuevos<T>, miAsiento: number | null) {
   const { llamadas, destino } = destinoContador();
   const emitir = (e: Evento) => despacharEfectos(e, true, destino);
