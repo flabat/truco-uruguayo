@@ -1,4 +1,4 @@
-import { participantesMesa, type ResumenMesa } from "@eltruco/cliente/salon.ts";
+import { nombreDeModo, participantesMesa, type ResumenMesa } from "@eltruco/cliente/salon.ts";
 import { router, type Href } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
@@ -28,7 +28,7 @@ function Comunidad({ jugador }: { jugador: string }) {
   if (!visible) return null;
   return (
     <View aria-label="Comunidad de Discord" role="region">
-      <Hoja titulo="¿Buscás con quién jugar?">
+      <Hoja titulo="Comunidad">
         <Parrafo suave>Sumate a la comunidad de Discord para encontrar jugadores y conversar sobre el truco.</Parrafo>
         <Boton variante="secundario" onPress={() => {
           contar("discord");
@@ -69,39 +69,52 @@ export function Salon({ jugador }: { jugador: Jugador }) {
   const error = estado === "error" || estado === "no-disponible";
 
   return (
-    <Pantalla titulo="Mesas en juego">
+    <Pantalla titulo="Mesas en juego" accion={<Boton onPress={() => router.push("/crear" as Href)}>Crear mesa</Boton>}>
       <View style={estilos.fila}>
         <Text style={estilos.saludo}>Hola, {jugador.nombre}</Text>
         <EnlaceTexto alTocar={() => router.push("/perfil" as Href)}>Tu perfil</EnlaceTexto>
       </View>
       <MisMesas key={jugador.id} jugadorId={jugador.id} />
-      <Boton onPress={() => router.push("/crear" as Href)}>Crear mesa</Boton>
-      <Comunidad jugador={jugador.id} />
-      {!habilitado ? <Parrafo suave>El salón está cerrado. Podés crear una mesa privada e invitar a quien quieras.</Parrafo> : null}
-      {habilitado && estado === "cargando" && !datos ? <Aviso>Buscando mesas…</Aviso> : null}
-      {habilitado && error ? (
-        <>
-          <Aviso>{datos ? "Reconectando con el salón…" : "No se pudo cargar la lista de mesas."}</Aviso>
-          <Boton variante="secundario" onPress={reintentar}>Reintentar</Boton>
-        </>
-      ) : null}
-      {habilitado && estado === "listo" && mesas.length === 0 ? <Parrafo suave>Todavía no hay mesas en juego.</Parrafo> : null}
-      {mesas.length > 0 && estado !== "no-disponible" ? (
-        <View role="list" aria-label="Mesas públicas" style={estilos.lista}>
-          {mesas.map(mesa => (
-            <View role="listitem" key={mesa.id} testID={"mesa-" + mesa.id}>
-              <Pano>
-                <Text role="heading" aria-level={2} style={estilos.modo}>{mesa.modo === "1v1" ? "Duelo" : "Parejas"}</Text>
-                <Text style={estilos.detalle}>{participantesMesa(mesa)}</Text>
-                <Text style={estilos.detalle}>Mano {mesa.manoNumero} · {mesa.puntos[0]} a {mesa.puntos[1]} de {mesa.meta}</Text>
-                <View style={estilos.accion}>
-                  <Boton variante="claro" onPress={() => mirarMesa(mesa.id)}>Mirar</Boton>
-                </View>
-              </Pano>
+      <View role="region" aria-label="Mirar en vivo">
+        <Hoja titulo="Mirar en vivo">
+          {habilitado ? (
+            <Parrafo suave>Entrá como espectador y seguí la partida en vivo</Parrafo>
+          ) : <Parrafo suave>El salón está cerrado. Podés crear una mesa privada e invitar a quien quieras.</Parrafo>}
+          {habilitado && estado === "cargando" && !datos ? <Aviso>Buscando mesas…</Aviso> : null}
+          {habilitado && error ? (
+            <>
+              <Aviso>{datos ? "Reconectando con el salón…" : "No se pudo cargar la lista de mesas."}</Aviso>
+              <Boton variante="secundario" onPress={reintentar}>Reintentar</Boton>
+            </>
+          ) : null}
+          {habilitado && estado === "listo" && mesas.length === 0 ? <Parrafo suave>Todavía no hay mesas en juego.</Parrafo> : null}
+          {habilitado && mesas.length > 0 && estado !== "no-disponible" ? (
+            <View role="list" aria-label="Mesas públicas" style={estilos.lista}>
+              {mesas.map((mesa, i) => {
+                const modo = nombreDeModo[mesa.modo];
+                const participantes = participantesMesa(mesa);
+                const tanteador = `Mano ${mesa.manoNumero} · ${mesa.puntos[0]} a ${mesa.puntos[1]} de ${mesa.meta}`;
+                return (
+                  <View role="listitem" key={mesa.id} testID={"mesa-" + mesa.id}>
+                    <Pano>
+                      <Text role="heading" aria-level={3} style={estilos.modo}>{modo}</Text>
+                      <Text style={estilos.detalle}>{participantes}</Text>
+                      <Text style={estilos.detalle}>{tanteador}</Text>
+                      <View style={estilos.accion}>
+                        <Boton variante="claro" etiqueta={`Mirar partida ${i + 1}, ${modo}, ${participantes}, ${tanteador}`}
+                          onPress={() => mirarMesa(mesa.id)}>
+                          Mirar partida
+                        </Boton>
+                      </View>
+                    </Pano>
+                  </View>
+                );
+              })}
             </View>
-          ))}
-        </View>
-      ) : null}
+          ) : null}
+        </Hoja>
+      </View>
+      <Comunidad jugador={jugador.id} />
     </Pantalla>
   );
 }

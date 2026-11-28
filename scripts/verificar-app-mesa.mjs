@@ -676,13 +676,15 @@ async function probarAudioDelVisor() {
     let estado = repartida;
     await p.route("**/api/jugador", r => r.fulfill({ json: { id: "espectadora", nombre: "Eva", salonHabilitado: true } }));
     await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: "espectadora", mesas: [] } }));
-    await p.route("**/api/salon/mesas", r => r.fulfill({ json: { mesas: [resumen] } }));
+    await p.route("**/api/salon/mesas", r => r.fulfill({
+      headers: { Date: new Date(resumen.ultimaActividad).toUTCString() }, json: { mesas: [resumen] },
+    }));
     await p.route("**" + ruta, r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
       vozDisponible: false, tablero: tableroEspectador(estado) } }));
 
     await registrarAudio(p);
     await p.goto("/jugar/");
-    const mirar = boton(p.getByTestId("mesa-" + id), "Mirar");
+    const mirar = p.getByTestId("mesa-" + id).getByRole("button", { name: /^Mirar partida / });
     await mirar.click();
     await expect(p.getByText("Se repartieron las cartas.", { exact: true })).toBeVisible();
     assert.deepEqual(await p.evaluate(() => window.reproducciones), []);
