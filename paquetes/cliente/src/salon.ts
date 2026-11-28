@@ -1,4 +1,7 @@
 import type { Format } from "@eltruco/motor/contratos.ts";
+import type { Modo } from "./cliente.ts";
+
+export const nombreDeModo: Record<Modo, string> = { "1v1": "Duelo", "2v2": "Parejas", "3v3": "Tercetos" };
 
 export interface MesaRetomable {
   id: string;

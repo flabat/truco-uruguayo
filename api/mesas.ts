@@ -147,14 +147,16 @@ const altasPie = (tercetos: boolean): Modo[] => [
   ...(tercetos && process.env.SENAS_PIE_TERCETOS !== "0" ? ["3v3" as const] : []),
 ];
 
-async function crear(db: PoolClient, jugador: string, datos: Record<string, unknown>, salonHabilitado: boolean): Promise<Cambio> {
+async function crear(db: PoolClient, jugador: string, datos: Record<string, unknown>, salonHabilitado: boolean,
+    altasTercetosPublicos: boolean): Promise<Cambio> {
   const { modo, formato, meta: metaElegida, publica = false } = datos;
-  if (typeof publica !== "boolean" || (publica && modo === "3v3")) {
-    throw new ErrorPeticion(400, "Solo duelo y parejas admiten una mesa pública. Indicá la visibilidad con verdadero o falso.");
-  }
+  if (typeof publica !== "boolean") throw new ErrorPeticion(400, "Indicá la visibilidad con verdadero o falso.");
   if (publica && !salonHabilitado) throw new ErrorPeticion(409, "El salón está cerrado. Podés crear una mesa privada.");
   if (modo !== "1v1" && modo !== "2v2" && modo !== "3v3") throw new ErrorPeticion(400, "Modalidad de mesa desconocida.");
-  if (modo === "3v3") await exigirTercetos(db, jugador);
+  if (modo === "3v3") {
+    await exigirTercetos(db, jugador);
+    if (publica && !altasTercetosPublicos) throw new ErrorPeticion(409, "La creación de tercetos públicos está en pausa. Podés crear una mesa privada.");
+  }
   const meta = metaElegida === undefined ? metaPorModalidad[modo] : metaElegida;
   if (!esMetaDeChico(meta)) throw new ErrorPeticion(400, "Elegí un puntaje par válido para el chico.");
   let nueva = formatoMesa(modo, null);
@@ -220,7 +222,8 @@ async function agregarComputadora(db: PoolClient, id: string, jugador: string, a
   return { id, cambiado: true };
 }
 
-export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string) => void = () => {}, voz?: ReturnType<typeof crearVoz>, salonHabilitado = false) {
+export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string) => void = () => {}, voz?: ReturnType<typeof crearVoz>,
+    salonHabilitado = false, altasTercetosPublicos = process.env.ALTAS_TERCETOS_PUBLICOS === "1") {
   return async function mesas(req: IncomingMessage, res: ServerResponse) {
     try {
       const path = (req.url ?? "").split("?")[0];
@@ -228,7 +231,10 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         if (req.method !== "GET") throw new ErrorPeticion(405, "Método no permitido.");
         const jugador = await jugadorDeSesion(pool, req);
         const tercetos = jugador && await permiteTercetos(pool, jugador.id);
-        responderJson(res, 200, { modos: tercetos ? ["1v1", "2v2", "3v3"] : ["1v1", "2v2"], senasPie: altasPie(tercetos === true) });
+        responderJson(res, 200, {
+          modos: tercetos ? ["1v1", "2v2", "3v3"] : ["1v1", "2v2"], senasPie: altasPie(tercetos === true),
+          ...(tercetos && salonHabilitado && altasTercetosPublicos && { tercetosPublicos: true }),
+        });
         return;
       }
       const mesa = rutaMesa.exec(path);
@@ -271,7 +277,7 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         await db.query("BEGIN");
         if (invitacion) cambio = await unir(db, jugador.id, invitacion[1]);
         else if (mesa) cambio = await agregarComputadora(db, mesa[1], jugador.id, datos.asiento);
-        else cambio = await crear(db, jugador.id, datos, salonHabilitado);
+        else cambio = await crear(db, jugador.id, datos, salonHabilitado, altasTercetosPublicos);
         vista = await leerMesa(db, cambio.id, jugador.id, web);
         await db.query("COMMIT");
       } catch (error) {
