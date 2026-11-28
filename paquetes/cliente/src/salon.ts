@@ -1,4 +1,5 @@
 import type { Format } from "@eltruco/motor/contratos.ts";
+import type { ConsecuenciaAbandono } from "./abandono.ts";
 
 export interface MesaRetomable {
   id: string;
@@ -11,6 +12,8 @@ export interface MesaRetomable {
   meta: number;
   teToca: boolean;
   ultimaActividad: string | null;
+  /** Una API anterior aún no informa la consecuencia que podría confirmar el jugador. */
+  consecuenciaAbandono?: ConsecuenciaAbandono;
 }
 
 export interface ResumenMesa {

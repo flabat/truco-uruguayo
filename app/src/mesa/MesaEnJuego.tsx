@@ -1,4 +1,5 @@
 import "./polyfill.ts";
+import { consecuenciaDePartida } from "@eltruco/cliente/abandono.ts";
 import type { Partida, PartidaTercetos } from "@eltruco/cliente/cliente.ts";
 import { pasosDeTercetos } from "@eltruco/cliente/presentacion-tercetos.ts";
 import { pasosDeVueltas } from "@eltruco/cliente/presentacion-vueltas.ts";
@@ -148,7 +149,11 @@ export function MesaEnJuego({ id }: { id: string }) {
     mas: (
       <HojaMas versionReglas={mesa.versionReglas} politica={mesa.politica} nombreModelo={mesa.edicionModelo?.nombre}
         preferencias={preferencias} cambiar={cambiar} reducirMovimiento={reducirMovimiento} salir={salirAlSalon}
-        abandono={partida.ganadorPartida == null ? { modo: mesa.modo, abandonar: () => abandonar().then(salirAlSalon) } : undefined} />
+        abandono={sesion.tipo === "dentro" && recibida.ganadorPartida == null ? {
+          titulo: `¿Abandonar la mesa ${mesa.modo} a ${mesa.meta} tantos?`,
+          consecuencia: consecuenciaDePartida(mesa.modo, mesa.asientos.some(a => a.asiento !== mesa.miAsiento && a.tipo === "humano")),
+          abandonar: consecuencia => abandonar(consecuencia, sesion.jugador.id).then(salirAlSalon),
+        } : undefined} />
     ),
   };
 

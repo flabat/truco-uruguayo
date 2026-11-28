@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Pool, PoolClient } from "pg";
+import { consecuenciaDeAbandono, consecuenciaDesactualizada } from "@eltruco/cliente/abandono.ts";
 import { normalizarPartida, type PartidaJugador } from "@eltruco/motor/partida-jugador.ts";
 import type { Asiento } from "@eltruco/motor/reparto.ts";
 import {
@@ -39,6 +40,19 @@ interface Comando {
   operacion: Operacion;
   accion?: Confirmada;
   indicacion?: { destinatario: number; frase: string; vuelta: number; carta?: string };
+}
+
+/** Los clientes anteriores envían {} o un POST sin cuerpo. */
+async function leerConfirmacionAbandono(req: IncomingMessage, jugador: string): Promise<string | undefined> {
+  if (!req.headers["transfer-encoding"] && Number(req.headers["content-length"] ?? 0) === 0) return;
+  const datos = await leerJson(req);
+  const campos = Object.keys(datos);
+  if (!campos.length) return;
+  if (typeof datos.consecuenciaAbandono !== "string" || campos.some(k => k !== "consecuenciaAbandono" && k !== "jugadorId")) {
+    throw new ErrorPeticion(400, "Se esperaba la consecuencia confirmada.");
+  }
+  if (datos.jugadorId !== undefined && datos.jugadorId !== jugador) throw new ErrorPeticion(401, "Cambió la sesión del jugador.");
+  return datos.consecuenciaAbandono;
 }
 
 function validar(operacion: Operacion, datos: Record<string, unknown>, asiento: Asiento, formato: FormatoMesa, alPie: boolean): Comando {
@@ -438,22 +452,30 @@ export function crearPartidas(pool: Pool, web: URL, alCambiar: (mesaId: string) 
   }
 
   /** Abandono pedido por el propio jugador. Sin reparto, equivale a retirarse de la mesa. */
-  async function abandonar(db: PoolClient, id: string, jugador: string) {
+  async function abandonar(db: PoolClient, id: string, jugador: string, esperada?: string) {
     if (!uuid.test(id)) throw new ErrorPeticion(404, "No se encontró tu mesa.");
     // El mismo bloqueo que las jugadas y el retiro: un único escritor por mesa.
-    const { rows: [mesa] } = await db.query<{ id: string; creador: string; cancelada: Date | null }>(`
-      SELECT m.id, m.creador, m.cancelada FROM juego.mesas m JOIN juego.asientos a ON a.mesa=m.id
+    const { rows: [mesa] } = await db.query<Pick<VistaMesa, "id" | "modo"> & { creador: string; cancelada: Date | null }>(`
+      SELECT m.id, m.modo, m.creador, m.cancelada FROM juego.mesas m JOIN juego.asientos a ON a.mesa=m.id
        WHERE m.id=$1 AND a.jugador=$2 FOR UPDATE OF m`, [id, jugador]);
     if (!mesa) throw new ErrorPeticion(404, "No se encontró tu mesa.");
     if (mesa.cancelada) throw new ErrorPeticion(409, "La mesa se canceló.");
     const { rows: [propio] } = await db.query(`
       SELECT a.asiento, a.cedido, a.salida,
+             EXISTS (SELECT 1 FROM juego.asientos otro WHERE otro.mesa=a.mesa AND otro.asiento<>a.asiento
+                      AND NOT otro.computadora AND NOT otro.cedido AND otro.salida IS NULL) AS queda_otro_humano,
              EXISTS (SELECT 1 FROM juego.manos h WHERE h.mesa = a.mesa) AS empezada,
              EXISTS (SELECT 1 FROM juego.eventos_chico e WHERE e.mesa = a.mesa AND e.evento->>'tipo' = 'cierre') AS terminada
         FROM juego.asientos a WHERE a.mesa=$1 AND a.jugador=$2`, [id, jugador]);
+    // Otra petición pudo liberar el asiento antes de que obtuviéramos el bloqueo.
+    if (!propio) throw new ErrorPeticion(404, "No se encontró tu mesa.");
     const salida = textoDeSalida(propio);
     if (salida) throw new ErrorPeticion(409, salida);
     if (propio.terminada) throw new ErrorPeticion(409, "La partida ya terminó.");
+    if (esperada !== undefined && esperada !== consecuenciaDeAbandono({
+      modo: mesa.modo, empezada: propio.empezada, anfitrion: mesa.creador === jugador,
+      quedaOtroHumano: propio.queda_otro_humano,
+    })) throw new ErrorPeticion(409, consecuenciaDesactualizada);
     if (propio.empezada) await salirDeMesa(db, id, propio.asiento, "abandonada");
     else await retirarSinReparto(db, mesa, jugador);
   }
@@ -529,7 +551,8 @@ export function crearPartidas(pool: Pool, web: URL, alCambiar: (mesaId: string) 
         return;
       }
       if (op === "abandonar") {
-        await enTransaccion(db => abandonar(db, id, jugador.id));
+        const esperada = await leerConfirmacionAbandono(req, jugador.id);
+        await enTransaccion(db => abandonar(db, id, jugador.id, esperada));
         alCambiar(id);
         res.writeHead(204).end();
         return;

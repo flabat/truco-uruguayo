@@ -11,6 +11,7 @@ import { chromium, expect } from "@playwright/test";
 import { mazo } from "@eltruco/motor/cartas.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
+import { probarAbandonoDesdeElSalon } from "./probar-abandono-salon.mjs";
 
 const web = process.argv[2];
 const browser = await chromium.launch();
@@ -337,7 +338,7 @@ async function probarResumenMisMesas(p) {
   const todas = Array.from({ length: 8 }, (_, i) => ({
     id: `10000000-0000-4000-8000-00000000000${i}`,
     modo: "1v1", participantes: [`Rival ${i + 1}`], mano: 2, puntos: [3, 1], meta: 40,
-    teToca: false, ultimaActividad: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+    teToca: false, consecuenciaAbandono: "perder-duelo", ultimaActividad: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
   }));
   todas[6].ultimaActividad = null;
   todas[7].ultimaActividad = "2024-01-01T12:00:00Z";
@@ -436,6 +437,7 @@ async function probarCambioDeCuentaEntrePestanas(dueloDeEva) {
   const mostradas = await propias.getByRole("listitem").evaluateAll(filas =>
     filas.map(fila => fila.getAttribute("data-testid").slice("mi-mesa-".length)).sort());
   assert.deepEqual(mostradas, (await api(segunda, "/api/mis-mesas")).mesas.map(m => m.id).sort());
+  await probarAbandonoDesdeElSalon(primera, clara.id, salaDeClara, dueloDeEva);
   await contexto.close();
 }
 

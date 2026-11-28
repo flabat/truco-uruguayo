@@ -15,6 +15,10 @@ Ana deja un duelo en el teléfono y crea una mesa de parejas en la computadora. 
 
 Una sala con asientos libres dice **Esperando jugadores**. Cuando se ocupa el último asiento y queda pendiente el primer reparto, dice **Lista para jugar**. Una partida empezada muestra el número de mano y el tanteador desde el equipo del jugador.
 
+**Abandonar mesa** está en la fila, tanto en el resumen como en la lista completa. La confirmación identifica la mesa y a los participantes. Antes del reparto, quien creó la sala la cancela para todos. Si sale un invitado, su asiento queda libre. En un duelo iniciado gana el rival. En parejas o tercetos una computadora ocupa el asiento mientras quede otra persona en la partida. Si sale la última persona, gana el equipo contrario. Quien abandona una partida iniciada pierde y la ve como **Abandonada** en su historial. [Reglas de abandono](https://github.com/flabat/truco-uruguayo/issues/454)
+
+Al confirmar, el salón actualiza el total y muestra la siguiente mesa disponible en el resumen. **Cancelar** vuelve a la lista. Si cambia la consecuencia mientras la confirmación está abierta, hay que revisar la nueva antes de abandonar.
+
 ## Implementación
 
 1. Consultar en el servidor los asientos vigentes de la sesión. Incluir duelo, parejas y tercetos, mesas privadas y públicas, desde la sala de espera hasta el cierre del chico. Excluir las mesas canceladas, los asientos cedidos y los chicos terminados. El historial del perfil conserva su función.

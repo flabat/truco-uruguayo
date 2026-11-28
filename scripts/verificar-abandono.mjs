@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import WebSocket from "ws";
+import { consecuenciaDesactualizada } from "@eltruco/cliente/abandono.ts";
 import { crearPartidas } from "./partidas.ts";
 import { leerMesa } from "./mesas.ts";
 import { elegirAccionOnline, iniciarOnline } from "@eltruco/motor/mesa-online.ts";
@@ -43,8 +44,11 @@ async function mesa(modo, creador, asientos, { meta = 4, politica = "incumbent-o
   }
   return m;
 }
-const abandonar = (persona, id) => fetch(base + "/api/mesas/" + id + "/abandonar",
-  { method: "POST", headers: { cookie: persona.cookie, origin: web.origin } });
+const abandonar = (persona, id, datos) => fetch(base + "/api/mesas/" + id + "/abandonar", {
+  method: "POST",
+  headers: { cookie: persona?.cookie ?? "", origin: web.origin, ...(datos && { "content-type": "application/json" }) },
+  body: JSON.stringify(datos),
+});
 const reemplazar = (persona, id, asiento) => fetch(base + "/api/mesas/" + id + "/reemplazar", {
   method: "POST", headers: { cookie: persona.cookie, origin: web.origin, "content-type": "application/json" },
   body: JSON.stringify({ asiento }) });
@@ -76,10 +80,10 @@ async function replayDe(id) {
   const { rows: [fila] } = await pool.query("SELECT replay FROM juego.replays_chico_v1 WHERE mesa=$1", [id]);
   return fila?.replay;
 }
-async function enMisMesas(persona, id) {
+async function miMesa(persona, id) {
   const respuesta = await fetch(base + "/api/mis-mesas", { headers: { cookie: persona.cookie } });
   assert.equal(respuesta.status, 200);
-  return (await respuesta.json()).mesas.some(m => m.id === id);
+  return (await respuesta.json()).mesas.find(m => m.id === id);
 }
 const salidas = async id => Number((await pool.query(
   "SELECT count(*) FROM juego.eventos_chico WHERE mesa=$1 AND evento->>'tipo'='salida'", [id])).rows[0].count);
@@ -354,11 +358,11 @@ async function probarDueloComputadora(pin) {
   const m = await mesa("1v1", a, [a, null], { politica: pin, meta: 12 });
   await servicio.leer(m.id, a.id);
   await pool.query("INSERT INTO juego.turnos_bot (mesa) VALUES ($1) ON CONFLICT DO NOTHING", [m.id]);
-  assert.ok(await enMisMesas(a, m.id));
+  assert.equal((await miMesa(a, m.id)).consecuenciaAbandono, "perder-duelo");
   assert.equal((await abandonar(a, m.id)).status, 204);
   // La computadora en cola puede jugar antes del abandono; desde el cierre, la mano queda quieta.
   const antes = await versionMano(m.id);
-  assert.equal(await enMisMesas(a, m.id), false, "la mesa abandonada sale de las mesas de A");
+  assert.equal(await miMesa(a, m.id), undefined, "la mesa abandonada sale de las mesas de A");
   await assert.rejects(servicio.leer(m.id, a.id), { status: 409, message: abandono });
   await rechazo(await fetch(base + "/api/mesas/" + m.id, { headers: { cookie: a.cookie } }), 409, abandono);
   assert.equal(await leerMesa(pool, m.id, a.id, web), null);
@@ -384,7 +388,16 @@ async function probarDueloComputadora(pin) {
 async function probarDueloHumano() {
   const a = await jugador("a"), b = await jugador("b");
   const m = await mesa("1v1", a, [a, b], { meta: 12 });
+  // La sala ya está llena; el primer reparto después de abrir la confirmación cambia su consecuencia.
+  const antes = (await miMesa(a, m.id)).consecuenciaAbandono;
+  assert.equal(antes, "cancelar-sala");
   let inicial = await servicio.leer(m.id, b.id);
+  await rechazo(await abandonar(a, m.id, { consecuenciaAbandono: antes }), 409, consecuenciaDesactualizada);
+  assert.equal(await salidas(m.id), 0);
+  const actual = (await miMesa(a, m.id)).consecuenciaAbandono;
+  assert.equal(actual, "perder-duelo");
+  // Las dos cuentas tienen el mismo efecto, pero una confirmación de A no autoriza a B a salir.
+  await rechazo(await abandonar(b, m.id, { consecuenciaAbandono: actual, jugadorId: a.id }), 401, "Cambió la sesión del jugador.");
   // B hace una jugada antes del cierre; su reintento después del cierre recibe el mismo recibo.
   // A puede seguir decidiendo después de su primera acción, o cerrar la mano y repartir otra.
   for (let pasos = 0; !elegirAccionOnline(inicial.vista); pasos++) {
@@ -401,7 +414,7 @@ async function probarDueloHumano() {
   const pedido = comando(inicial.version, accion);
   const recibo = await servicio.ejecutar(m.id, b.id, "acciones", pedido);
   inicial = await servicio.leer(m.id, b.id);
-  assert.equal((await abandonar(a, m.id)).status, 204);
+  assert.equal((await abandonar(a, m.id, { consecuenciaAbandono: actual, jugadorId: a.id })).status, 204);
   assert.deepEqual(await servicio.ejecutar(m.id, b.id, "acciones", pedido), recibo, "el reintento conserva su recibo");
   const deB = await servicio.leer(m.id, b.id);
   assert.equal(deB.ganadorPartida, 1);
@@ -428,10 +441,11 @@ async function probarParejas() {
       ["bastos-04", "espadas-05", "oros-07"], ["oros-04", "bastos-05", "espadas-07"]] };
   await repartirFijo(m.id, reparto, "pairs", [0, 2], 12);
   const partida = await servicio.leer(m.id, a.id);
-  assert.ok(await enMisMesas(a, m.id));
-  assert.equal((await abandonar(a, m.id)).status, 204);
-  assert.equal(await enMisMesas(a, m.id), false, "la mesa abandonada sale de las mesas de A");
-  assert.ok(await enMisMesas(b, m.id), "B sigue viendo la mesa");
+  const antes = (await miMesa(a, m.id)).consecuenciaAbandono;
+  assert.equal(antes, "ceder-asiento");
+  assert.equal((await abandonar(a, m.id, { consecuenciaAbandono: antes })).status, 204);
+  assert.equal(await miMesa(a, m.id), undefined, "la mesa abandonada sale de las mesas de A");
+  assert.equal((await miMesa(b, m.id)).consecuenciaAbandono, "perder-equipo", "B sigue viendo la mesa como único humano");
   const { rows: [asiento] } = await pool.query("SELECT cedido, salida FROM juego.asientos WHERE mesa=$1 AND asiento=0", [m.id]);
   assert.deepEqual(asiento, { cedido: true, salida: "abandonada" });
   // La computadora jugó enseguida el turno de A.
@@ -462,13 +476,19 @@ async function probarTercetos() {
   const a = await jugador("a"), b = await jugador("b");
   const m = await mesa("3v3", a, [a, b, null, null, null, null], { meta: 50, politica: "tercetos-basica-v1", perfil: "tercetos-v1" });
   await servicio.leer(m.id, a.id);
-  assert.equal((await abandonar(a, m.id)).status, 204);
+  const deBAntes = (await miMesa(b, m.id)).consecuenciaAbandono;
+  assert.equal(deBAntes, "ceder-asiento");
+  assert.equal((await abandonar(a, m.id, {})).status, 204);
   const { rows: [deA] } = await pool.query("SELECT cedido, salida FROM juego.asientos WHERE mesa=$1 AND asiento=0", [m.id]);
   assert.deepEqual(deA, { cedido: true, salida: "abandonada" });
   const sigue = await servicio.leer(m.id, b.id);
   assert.equal(sigue.ganadorPartida, null);
   assert.equal(sigue.cierreAbandono, undefined);
-  assert.equal((await abandonar(b, m.id)).status, 204);
+  await rechazo(await abandonar(b, m.id, { consecuenciaAbandono: deBAntes }), 409, consecuenciaDesactualizada);
+  assert.equal(await salidas(m.id), 1, "la confirmación anterior no cierra la mesa");
+  const deBAhora = (await miMesa(b, m.id)).consecuenciaAbandono;
+  assert.equal(deBAhora, "perder-equipo");
+  assert.equal((await abandonar(b, m.id, { consecuenciaAbandono: deBAhora })).status, 204);
   const { rows: [deB] } = await pool.query("SELECT cedido, salida FROM juego.asientos WHERE mesa=$1 AND asiento=1", [m.id]);
   assert.deepEqual(deB, { cedido: false, salida: "abandonada" }, "el último humano cierra la mesa en lugar de ceder");
   await assert.rejects(servicio.leer(m.id, b.id), { status: 409, message: abandono });
@@ -488,18 +508,30 @@ async function probarTercetos() {
 
 /** Sin reparto, abandonar es retirarse: libera el asiento y cancela la mesa propia. */
 async function probarSinReparto() {
-  const a = await jugador("a"), b = await jugador("b");
+  const a = await jugador("a"), b = await jugador("b"), externo = await jugador("externo");
   const propia = await mesa("2v2", a, [a, b]);
-  assert.equal((await abandonar(a, propia.id)).status, 204);
+  const delAnfitrion = (await miMesa(a, propia.id)).consecuenciaAbandono;
+  assert.equal(delAnfitrion, "cancelar-sala");
+  await rechazo(await abandonar(null, propia.id, { consecuenciaAbandono: delAnfitrion }), 401, "Ingresá al juego para jugar.");
+  await rechazo(await abandonar(externo, propia.id, { consecuenciaAbandono: delAnfitrion }), 404, "No se encontró tu mesa.");
+  await rechazo(await abandonar(b, propia.id, { consecuenciaAbandono: delAnfitrion }), 409, consecuenciaDesactualizada);
+  assert.equal((await abandonar(a, propia.id, { consecuenciaAbandono: delAnfitrion })).status, 204);
   const vista = await leerMesa(pool, propia.id, b.id, web);
   assert.equal(vista.cancelada, true);
   assert.equal(vista.asientos[0].tipo, "vacio");
+  assert.equal(await salidas(propia.id), 0);
+  assert.equal(await resultadoEnPerfil(a, propia.id), undefined);
   const ajena = await mesa("2v2", b, [b, a]);
-  assert.equal((await abandonar(a, ajena.id)).status, 204);
+  const delInvitado = (await miMesa(a, ajena.id)).consecuenciaAbandono;
+  assert.equal(delInvitado, "liberar-asiento");
+  const pedidos = await Promise.all([abandonar(a, ajena.id, { consecuenciaAbandono: delInvitado }),
+    abandonar(a, ajena.id, { consecuenciaAbandono: delInvitado })]);
+  assert.deepEqual(pedidos.map(res => res.status).sort(), [204, 404]);
   const libre = await leerMesa(pool, ajena.id, b.id, web);
   assert.equal(libre.cancelada, false);
   assert.equal(libre.asientos[1].tipo, "vacio");
   assert.equal(await salidas(ajena.id), 0);
+  assert.equal(await resultadoEnPerfil(a, ajena.id), undefined);
 }
 
 try {
@@ -508,6 +540,7 @@ try {
   await probarDueloComputadora(enCola.pin);
   await probarDueloHumano();
   await probarParejas();
+  await probarSinReparto();
   await probarTercetos();
   assert.ok(plazo > 0 && plazo <= 5000, "la pila usa un plazo de espera corto (PLAZO_ESPERA_MS)");
   await probarReemplazoParejas();
