@@ -10,14 +10,14 @@ import { iniciarMano, jugarCarta, vistaPublicaPara, type VistaAsiento, type Erro
 import { esAsientoOnline, esRepartoOnline, sonAsientosDeMesa, type Asiento, type AsientoV1, type RepartoOnline, type TresCartas } from "./reparto.ts";
 import {
   aDecidir, asientosConPrueba, cobrarVueltas, legalesOnline, marcadorOnline, resolverCanto, tantosPropios,
-  type AccionOnline, type AccionOnlineV1, type Cobro, type EstadoOnline, type LanceTercetos, type ResumenLance,
+  type AccionOnline, type AccionOnlineV1, type Cobro, type EstadoOnline, type LanceArchivado, type LanceTercetos, type ResumenLance,
   type Oferta, type TipoAccionOnline, type TipoAccionOnlineV1,
 } from "./cantos-online.ts";
 
 export { aDecidir };
 export { marcadorOnline } from "./cantos-online.ts";
 export { versionReglasTercetos } from "./reglas-tercetos.ts";
-export type { AccionOnline, AccionOnlineV1, Cobro, EstadoOnline, LanceTercetos, ResumenLance, RepartoOnline, TipoAccionOnline, TipoAccionOnlineV1 };
+export type { AccionOnline, AccionOnlineV1, Cobro, EstadoOnline, LanceArchivado, LanceTercetos, ResumenLance, RepartoOnline, TipoAccionOnline, TipoAccionOnlineV1 };
 export const versionReglasOnline = 1;
 
 /** Reparte en el servidor una carta por asiento en cada una de las tres rondas. */
@@ -64,7 +64,7 @@ export function iniciarOnline(reparto: RepartoOnline, puntosInicio: readonly [nu
 }
 
 function abrirLance(reparto: RepartoOnline, puntosInicio: readonly [number, number], meta: number,
-    lance: LanceTercetos | undefined, historialLances: readonly ResumenLance[]): EstadoOnline {
+    lance: LanceTercetos | undefined, historialLances: readonly LanceArchivado[]): EstadoOnline {
   return {
     ...(lance && { lance, historialLances }),
     mano: iniciarMano(reparto, lance?.tipo === "pico-a-pico" ? lance.activos : undefined),
@@ -79,9 +79,11 @@ function cerrarLance(estado: EstadoOnline): EstadoOnline {
   const { lance, resultado } = estado;
   if (!lance || !resultado) return estado;
   const puntos = marcadorOnline(estado);
-  const resumen: ResumenLance = { ...lance, resultado, puntos, acciones: estado.acciones,
+  const resumen: LanceArchivado = { ...lance, resultado, puntos, acciones: estado.acciones,
     cobros: estado.cobros, vueltas: estado.mano.vueltas,
+    valorTruco: estado.valorTruco, vueltaActual: estado.mano.vueltaActual?.jugadas.length ? estado.mano.vueltaActual : null,
     ...(estado.indiceCobroLateral !== undefined && { indiceCobroLateral: estado.indiceCobroLateral }),
+    ...(estado.comparacionFlor && { comparacionFlor: estado.comparacionFlor }),
     ...(estado.comparacionEnvido && { comparacionEnvido: estado.comparacionEnvido }) };
   const historial = [...estado.historialLances!, resumen];
   if (!puntos.includes(estado.meta) && lance.tipo === "pico-a-pico" && lance.duelo < 3) {
@@ -269,9 +271,16 @@ function conComparaciones<V extends { cobros: readonly Cobro[] }>(vista: V, { co
     : c.motivo === "envido" && comparacionEnvido ? { ...c, comparacionEnvido: structuredClone(comparacionEnvido) } : c) };
 }
 
-/** Los duelos archivados de tercetos, con lo que dijo cada uno en el envido querido junto a su cobro. */
-export function historialPublico(historial: readonly ResumenLance[]): ResumenLance[] {
-  return historial.map(({ comparacionEnvido, ...resumen }) => conComparaciones(resumen, { comparacionEnvido }));
+export function identidadDelLance(lance: LanceTercetos): LanceTercetos {
+  const activos = [...lance.activos];
+  return lance.tipo === "redondilla" ? { tipo: lance.tipo, duelo: null, activos } : { tipo: lance.tipo, duelo: lance.duelo, activos };
+}
+
+/** Las declaraciones de cada lance quedan junto al cobro al que pertenecen. */
+export function historialPublico(historial: readonly (ResumenLance & Pick<EstadoOnline, "comparacionFlor">)[]): ResumenLance[] {
+  return historial.map(l => conComparaciones({ ...identidadDelLance(l), vueltas: l.vueltas, resultado: l.resultado,
+    puntos: l.puntos, acciones: l.acciones, cobros: l.cobros,
+    ...(l.indiceCobroLateral !== undefined && { indiceCobroLateral: l.indiceCobroLateral }) }, l));
 }
 
 export interface VistaOnlineV1 extends VistaOnline {

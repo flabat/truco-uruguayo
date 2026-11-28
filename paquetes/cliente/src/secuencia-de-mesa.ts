@@ -7,6 +7,8 @@ export const vueltaCompleta = 2000;
 export interface Paso<T> {
   partida: T;
   antesDelResultado?: T;
+  /** La última declaración, el veredicto y sus cobros ya están presentados. */
+  cierre?: true;
   voz?: Voz;
   espera: number;
 }

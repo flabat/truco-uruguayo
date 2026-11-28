@@ -84,7 +84,12 @@ async function verificarFlorEntreVueltas(historica) {
   assert.ok(await decidir("copas-02"));
   const fin = await leer();
   assert.deepEqual(fin.puntos,[puntosInicio[0]+5,0]);
-  assert.deepEqual(fin.vista.acciones.map(a=>a.tipo),["flor","paso-flor","carta","carta","truco","quiero","mazo"]);
+  const resto = [{tipo:"carta",asiento:0,carta:"oros-06"}, {tipo:"carta",asiento:1,carta:"espadas-05"},
+    {tipo:"truco",asiento:1}, {tipo:"quiero",asiento:0}, {tipo:"mazo",asiento:1}];
+  // El registro conserva la consulta histórica. Sólo el reparto con respuesta anunciada la muestra al asiento.
+  const { rows: [guardada] } = await pool.query("SELECT acciones FROM juego.manos WHERE mesa=$1", [mesa.id]);
+  assert.deepEqual(guardada.acciones, [...declaraciones, ...resto]);
+  assert.deepEqual(fin.vista.acciones, [...(historica ? [declaraciones[0]] : declaraciones), ...resto]);
   assert.deepEqual(fin.vista.resultado,{motivo:"mazo",equipo:0,tantos:2});
   assert.equal(await decidir("bastos-06"),false);
   if (!historica) {
@@ -93,6 +98,7 @@ async function verificarFlorEntreVueltas(historica) {
     assert.deepEqual(entrega.accion, {tipo:"mazo",asiento:1});
     assert.equal(entrega.bot.propuesta, "copas-02");
     assert.deepEqual(reproducirChico(grabada,0).puntos, fin.puntos);
+    assert.deepEqual(reproducirChico(grabada,0).vista, fin.vista);
   } else {
     assert.equal(await replay(mesa.id), undefined);
     const { rows } = await pool.query("SELECT mano, posicion FROM juego.eventos_chico WHERE mesa=$1 ORDER BY secuencia", [mesa.id]);

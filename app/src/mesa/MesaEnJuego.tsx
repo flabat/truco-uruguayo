@@ -26,6 +26,7 @@ import { camposDelReporte } from "./reporte-campos.ts";
 import { senasEnMesa } from "./senas.ts";
 import { useColaDePresentacion } from "./useCola.ts";
 import { useJugadas } from "./useJugadas.ts";
+import { useMesaVisible } from "./useMesaVisible.ts";
 import { useEfectos } from "./useEfectos.ts";
 import { usePreferencias } from "./usePreferencias.ts";
 import { AvisoEspera } from "./vistas/AvisoEspera.tsx";
@@ -43,6 +44,10 @@ const pasosDeLosTercetos: PasosNuevos<PartidaTercetos | undefined> = (anterior, 
 
 /** La mesa en juego, conectada a la mesa en vivo. */
 export function MesaEnJuego({ id }: { id: string }) {
+  return useMesaVisible() ? <MesaActiva key={id} id={id} /> : null;
+}
+
+function MesaActiva({ id }: { id: string }) {
   const { estado: sesion, reintentar: recargarSesion } = useSesion();
   const puedeReportar = sesion.tipo === "dentro" && sesion.jugador.puedeReportar === true;
   const { preferencias, cargadas, cambiar, reducirMovimiento, liviano } = usePreferencias();
@@ -50,18 +55,20 @@ export function MesaEnJuego({ id }: { id: string }) {
   const [eventos] = useState(crearEventos);
   // Se lee una sola vez: la marca de la sala se consume al abrir la mesa.
   const [presencio] = useState(() => presencioElReparto(id));
-  const { ruta, mesa, partida: lectura, conectada, reconexion, error, refrescar, abandonar, reemplazar } =
+  const { ruta, mesa, partida: lectura, conectada, enCorte, reconexion, error, refrescar, abandonar, reemplazar } =
     useMesa(cliente, id, presencio, avisosDeApp);
-  useEfectos(eventos, cargadas && preferencias.hapticos, mesa?.asientos.length ?? 0);
-  const recibida = lectura?.vista ? lectura : undefined;
+  const epoca = 2 * reconexion + Number(enCorte);
+  useEfectos(eventos, cargadas && preferencias.hapticos, mesa?.asientos.length ?? 0,
+    !error && !mesa?.cancelada && !enCorte, epoca);
+  const recibida = !error && !mesa?.cancelada && lectura?.vista ? lectura : undefined;
   const simple: Partida | undefined = recibida && recibida.formato !== "triples" ? recibida as Partida : undefined;
   const tercetos: PartidaTercetos | undefined = recibida?.formato === "triples" ? recibida as PartidaTercetos : undefined;
 
   const nombre = useCallback((asiento: number) => mesa?.asientos[asiento]?.nombre ?? "", [mesa]);
   const opcionesDeCola = { liviano, alEvento: eventos.emitir, miAsiento: mesa?.miAsiento ?? null, nombre };
-  const colaSimple = useColaDePresentacion(simple, presencio, reconexion, pasosDeVueltas, opcionesDeCola);
-  const colaTercetos = useColaDePresentacion(tercetos, presencio, reconexion, pasosDeLosTercetos, opcionesDeCola);
-  const { partida, presentando, voz } = tercetos ? colaTercetos : colaSimple;
+  const colaSimple = useColaDePresentacion(simple, presencio, epoca, pasosDeVueltas, opcionesDeCola);
+  const colaTercetos = useColaDePresentacion(tercetos, presencio, epoca, pasosDeLosTercetos, opcionesDeCola);
+  const { partida, presentando, cierrePresentado, voz } = tercetos ? colaTercetos : colaSimple;
   // Tercetos: quien espera su duelo no tiene cartas, porque el servidor se las manda al abrirse su
   // duelo. Después de jugarlo, la app recuerda las que le sobraron; al recargar, la mano queda vacía.
   const recordadas = useRef<CartasRecordadas | null>(null);
@@ -105,8 +112,8 @@ export function MesaEnJuego({ id }: { id: string }) {
   const bloqueada = enviando || !conectada || versionDesconocida || presentando;
 
   const visible = partida.formato === "triples"
-    ? mesaDeTercetos(mesa, partida, { voz, presentando, cartasEnEspera: cartasDeLaEspera(recordadas.current, partida, mesa.miAsiento) })
-    : mesaDeJugador(mesa, partida, { voz, presentando });
+    ? mesaDeTercetos(mesa, partida, { voz, presentando, cierrePresentado, cartasEnEspera: cartasDeLaEspera(recordadas.current, partida, mesa.miAsiento) })
+    : mesaDeJugador(mesa, partida, { voz, presentando, cierrePresentado });
   const indicacion = versionDesconocida ? "Actualizá la aplicación para jugar con esta versión de señas." : aviso;
   const mesaVisible = {
     ...visible,

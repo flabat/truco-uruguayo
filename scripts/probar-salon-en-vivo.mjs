@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 
-/** El directorio decide qué filas mostrar. Ensayamos también la etiqueta de Tercetos para cuando lo ofrezca. */
+/** Como el servidor, ofrece Tercetos solo a un lector que pide la vista ampliada. */
 export async function probarSalonEnVivo(pagina) {
   for (const width of [360, 1280]) {
     const p = await pagina({ width, height: 800 });
@@ -23,17 +23,23 @@ export async function probarSalonEnVivo(pagina) {
         manoNumero: 3, puntos: [8, 4], meta: 30, ultimaActividad: servidor.toISOString(),
       }));
       let consultas = 0;
+      let vistaAmpliada = false;
       await p.clock.install({ time: servidor });
       await p.route("**/api/jugador", r => r.fulfill({ json: { ...jugador, salonHabilitado: abierto } }));
       await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: jugador.id, mesas: [{
         id: "b2268d21-befa-4169-ac76-4545a0888905", modo: "1v1", participantes: [],
         mano: null, puntos: null, meta: 30, teToca: false, ultimaActividad: null,
       }] } }));
-      await p.route("**/api/salon/mesas", async r => {
+      await p.route(url => url.pathname === "/api/salon/mesas", async r => {
+        vistaAmpliada = new URL(r.request().url()).searchParams.get("vista") === "2";
         consultas++;
         if (directorio === "cargando") await carga;
         if (directorio === "error") return r.fulfill({ status: 503, json: { error: "Sin conexión" } });
-        return r.fulfill({ headers: { Date: servidor.toUTCString() }, json: { mesas: directorio === "vacio" ? [] : mesas } });
+        const disponibles = mesas.filter(m => vistaAmpliada || m.modo !== "3v3");
+        return r.fulfill({ headers: { Date: servidor.toUTCString() }, json: {
+          mesas: directorio === "vacio" ? [] : disponibles, versionPublica: directorio,
+          ...(vistaAmpliada && { versionVista: 2 }),
+        } });
       });
       await p.goto("/jugar/");
       const titulo = p.getByRole("heading", { level: 1, name: "Mesas en juego" });
@@ -62,8 +68,9 @@ export async function probarSalonEnVivo(pagina) {
       directorio = "activo";
       await mirar.getByRole("button", { name: "Reintentar" }).click();
       const filas = mirar.getByRole("list", { name: "Mesas públicas" }).getByRole("listitem");
-      await expect(filas).toHaveCount(3);
-      for (const [i, [, , nombre]] of modos.entries()) {
+      const ofrecidos = modos.filter(([modo]) => vistaAmpliada || modo !== "3v3");
+      await expect(filas).toHaveCount(ofrecidos.length);
+      for (const [i, [, , nombre]] of ofrecidos.entries()) {
         await expect(filas.nth(i).getByRole("heading", { level: 3, name: nombre })).toBeVisible();
         await expect(filas.nth(i)).toContainText("Mano 3 · 8 a 4 de 30");
       }

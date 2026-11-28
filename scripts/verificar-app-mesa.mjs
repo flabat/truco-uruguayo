@@ -612,7 +612,13 @@ async function probarEspectador() {
   const fin = await avanzar(jugadores, id, terminada);
   // La API puede terminar antes de que el visor presente la última jugada.
   const ganador = fin.vista.resultado.equipo + 1;
-  await expect(mesa.getByText(`El equipo ${ganador} ganó la mano.`, { exact: true })).toBeVisible(espera);
+  const tarjeta = mesa.getByTestId("fin-de-mano");
+  const alcance = fin.ganadorPartida == null ? "la mano" : "el chico";
+  await expect(tarjeta.getByRole("heading", { name: `El equipo ${ganador} ganó ${alcance}.` })).toBeVisible(espera);
+  await expect(tarjeta.getByText("Tantos de esta mano")).toBeVisible();
+  await expect(tarjeta.getByRole("img")).toHaveCount(0);
+  await expect(tarjeta.getByRole("button")).toHaveCount(0);
+  await expect(boton(clara, "Volver al salón")).toBeVisible();
   assert.deepEqual(await clara.evaluate(() => window.vistos), [], "el espectador vio cartas para tocar");
   await expect(boton(clara, "Cantos")).toHaveCount(0);
   await capturar(clara, "espectador-375x760");
@@ -620,6 +626,39 @@ async function probarEspectador() {
   await expect(titulo(clara, "Mesas en juego")).toBeVisible(espera);
   await Promise.all([...jugadores, clara].map(p => p.context().close()));
   console.log("Espectador con la mesa nueva: 👁 Mirando, tanteador con las parejas, sin cartas ni Cantos, y vuelta al salón.");
+}
+
+async function registrarAudio(p) {
+  // La precarga también descarga los MP3. Solo contamos play(), y exigimos que Chromium
+  // efectivamente inicie la reproducción. Dejamos el método original y su promesa intactos.
+  await p.addInitScript(() => {
+    window.reproducciones = [];
+    const reproducir = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      const clip = { url: this.src, volumen: this.volume, estado: "pendiente" };
+      window.reproducciones.push(clip);
+      const resultado = reproducir.call(this);
+      resultado.then(() => { clip.estado = "sonando"; }, error => { clip.estado = error.name; });
+      return resultado;
+    };
+  });
+}
+
+async function verificarCartaYTruco(p, origen) {
+  const clips = () => p.evaluate(() => window.reproducciones);
+  await expect.poll(async () => (await clips()).map(c => c.estado)).toEqual(["sonando", "sonando"]);
+  const grabaciones = await clips();
+  assert.deepEqual(grabaciones.map(c => c.volumen), [0.5, 1]);
+  for (const [i, archivo] of ["efectos/naipe.mp3", "voces/2/truco.mp3"].entries()) {
+    const bytes = await p.evaluate(async url => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error("No se pudo leer el clip: HTTP " + r.status);
+      return Array.from(new Uint8Array(await r.arrayBuffer()));
+    }, grabaciones[i].url);
+    const esperado = readFileSync(new URL("../app/assets/sonido/" + archivo, import.meta.url));
+    assert.ok(esperado.equals(Buffer.from(bytes)), origen + " · " + archivo);
+  }
+  return grabaciones;
 }
 
 /** El reproductor web debe arrancar los MP3 correctos después del gesto real que abre Mirar. */
@@ -637,23 +676,13 @@ async function probarAudioDelVisor() {
     let estado = repartida;
     await p.route("**/api/jugador", r => r.fulfill({ json: { id: "espectadora", nombre: "Eva", salonHabilitado: true } }));
     await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: "espectadora", mesas: [] } }));
-    await p.route("**/api/salon/mesas", r => r.fulfill({ json: { mesas: [resumen] } }));
+    await p.route("**/api/salon/mesas", r => r.fulfill({
+      headers: { Date: new Date(resumen.ultimaActividad).toUTCString() }, json: { mesas: [resumen] },
+    }));
     await p.route("**" + ruta, r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
       vozDisponible: false, tablero: tableroEspectador(estado) } }));
 
-    // La precarga también descarga los MP3. Solo contamos play(), y exigimos que Chromium
-    // efectivamente inicie la reproducción. Dejamos el método original y su promesa intactos.
-    await p.addInitScript(() => {
-      window.reproducciones = [];
-      const reproducir = HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play = function () {
-        const clip = { url: this.src, volumen: this.volume, estado: "pendiente" };
-        window.reproducciones.push(clip);
-        const resultado = reproducir.call(this);
-        resultado.then(() => { clip.estado = "sonando"; }, error => { clip.estado = error.name; });
-        return resultado;
-      };
-    });
+    await registrarAudio(p);
     await p.goto("/jugar/");
     const mirar = p.getByTestId("mesa-" + id).getByRole("button", { name: /^Mirar partida / });
     await mirar.click();
@@ -663,18 +692,7 @@ async function probarAudioDelVisor() {
     estado = conTruco; // Una sola lectura trae la carta y el canto.
     await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
     const clips = () => p.evaluate(() => window.reproducciones);
-    await expect.poll(async () => (await clips()).map(c => c.estado)).toEqual(["sonando", "sonando"]);
-    const grabaciones = await clips();
-    assert.deepEqual(grabaciones.map(c => c.volumen), [0.5, 1]);
-    for (const [i, archivo] of ["efectos/naipe.mp3", "voces/2/truco.mp3"].entries()) {
-      const bytes = await p.evaluate(async url => {
-        const r = await fetch(url);
-        if (!r.ok) throw new Error("No se pudo leer el clip: HTTP " + r.status);
-        return Array.from(new Uint8Array(await r.arrayBuffer()));
-      }, grabaciones[i].url);
-      const esperado = readFileSync(new URL("../app/assets/sonido/" + archivo, import.meta.url));
-      assert.ok(esperado.equals(Buffer.from(bytes)), origen + " · " + archivo);
-    }
+    const grabaciones = await verificarCartaYTruco(p, origen);
 
     // El siguiente 200 trae los mismos objetos públicos serializados de nuevo. Al volver a entrar
     // con el sonido ya habilitado, la carta y la voz forman parte del historial y siguen en silencio.
@@ -685,6 +703,85 @@ async function probarAudioDelVisor() {
     await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
     await p.waitForResponse(r => new URL(r.url()).pathname === ruta);
     assert.deepEqual(await clips(), grabaciones);
+    await p.context().close();
+  }
+}
+
+/** Dos avisos en un mismo socket abierto: la segunda lectura no cancela la presentación de la primera. */
+async function probarAvisosSuperpuestos() {
+  const p = await pagina(escritorio);
+  const id = "00000000-0000-4000-8000-000000000481";
+  const ruta = "/api/mesas/" + id;
+  const mesa = { ...mesaDe("2v2", 0, repartida.meta), id };
+  const conCarta = tras(repartida, { tipo: "carta", asiento: 1, carta: "oros-07" });
+  const conTruco = tras(conCarta, { tipo: "truco", asiento: 2 });
+  const carta = Promise.withResolvers();
+  const truco = Promise.withResolvers();
+  let estado = repartida;
+  let lecturas = 0;
+  let conexiones = 0;
+  let socket;
+  await registrarAudio(p);
+  try {
+    await p.route("**/api/jugador", r => r.fulfill({ json: { id: "j0", nombre: "Clara" } }));
+    await p.route("**" + ruta, r => r.fulfill({ json: mesa }));
+    await p.route("**" + ruta + "/partida", async r => {
+      const actual = estado;
+      if (++lecturas === 1) {
+        // Antes de abrir el socket, escuchar sus mensajes sin modificar el manejador de la app.
+        await p.evaluate(() => {
+          window.avisosRecibidos = [];
+          window.WebSocket = class extends WebSocket {
+            constructor(...args) {
+              super(...args);
+              this.addEventListener("message", e => window.avisosRecibidos.push(e.data));
+            }
+          };
+        });
+      }
+      if (actual === conCarta) await carta.promise;
+      if (actual === conTruco) await truco.promise;
+      await r.fulfill({ json: { version: actual.acciones.length, manoNumero: 1, puntos: marcadorOnline(actual),
+        meta: actual.meta, ganadorPartida: null, vista: vistaOnline(actual, 0) } });
+    });
+    await p.routeWebSocket("**" + ruta + "/vivo", ws => { socket = ws; conexiones++; });
+    await p.goto("/jugar/mesa?id=" + id);
+    await expect(p.getByTestId("mesa")).toBeVisible();
+    await expect.poll(() => lecturas).toBe(2); // Inicial y sincronización de onopen.
+    await expect(p.getByText("Reconectando…", { exact: true })).toHaveCount(0);
+    // Un gesto real sobre el control de sonido habilita la reproducción del navegador.
+    const sonido = p.getByRole("switch", { name: "Sonido" });
+    await expect(sonido).toBeChecked();
+    await sonido.click();
+    await expect(sonido).not.toBeChecked();
+    await sonido.click();
+    await expect(sonido).toBeChecked();
+    assert.deepEqual(await p.evaluate(() => window.reproducciones), []);
+
+    const aviso = JSON.stringify({ tipo: "actualizar" });
+    estado = conCarta;
+    socket.send(aviso);
+    await expect.poll(() => lecturas).toBe(3);
+    estado = conTruco;
+    socket.send(aviso);
+    await expect.poll(() => p.evaluate(() => window.avisosRecibidos)).toEqual([aviso, aviso]);
+    carta.resolve();
+    await expect.poll(() => lecturas).toBe(4);
+    await expect(p.getByTestId("panel-mano")).toContainText(nombrar("oros-07"), { ignoreCase: true });
+    await expect.poll(() => p.evaluate(() => window.reproducciones.map(c => c.estado))).toEqual(["sonando"]);
+
+    truco.resolve();
+    await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
+    const grabaciones = await verificarCartaYTruco(p, "Jugar con dos avisos superpuestos");
+    const repetida = p.waitForResponse(r => new URL(r.url()).pathname === ruta + "/partida");
+    socket.send(aviso);
+    await repetida;
+    await expect(p.getByTestId("globo-voz-2")).toContainText("Truco");
+    assert.deepEqual(await p.evaluate(() => window.reproducciones), grabaciones);
+    assert.equal(conexiones, 1);
+  } finally {
+    carta.resolve();
+    truco.resolve();
     await p.context().close();
   }
 }
@@ -980,7 +1077,7 @@ async function probarPrivacidad() {
 }
 
 const todos = {
-  probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarAudioDelVisor, probarEscritorio,
+  probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarAudioDelVisor, probarAvisosSuperpuestos, probarEscritorio,
   probarAnimaciones, probarAbandono, probarEsperaYCobro,
 };
 try {
