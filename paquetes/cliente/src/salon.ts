@@ -13,10 +13,8 @@ export interface MesaRetomable {
   ultimaActividad: string | null;
 }
 
-export interface ResumenMesa {
+interface ResumenComun {
   id: string;
-  modo: "1v1" | "2v2";
-  formato: Format;
   origen: "humana" | "exhibicion";
   humanos: number;
   computadoras: number;
@@ -24,6 +22,26 @@ export interface ResumenMesa {
   puntos: [number, number];
   meta: number;
   ultimaActividad: string;
+}
+
+/** Directorio que reciben los clientes sin `?vista=2`. */
+export interface ResumenMesa extends ResumenComun {
+  modo: "1v1" | "2v2";
+  formato: Format;
+}
+
+export interface ResumenMesaTercetos extends ResumenComun {
+  modo: "3v3";
+  formato: "triples";
+}
+
+export type ResumenMesaPublica = ResumenMesa | ResumenMesaTercetos;
+
+/** La presencia de `versionVista` confirma que el servidor reconoce `?vista=2`. */
+export interface DirectorioSalonV2 {
+  versionVista: 2;
+  versionPublica: string;
+  mesas: ResumenMesaPublica[];
 }
 
 export function participantesMesa(mesa: Pick<ResumenMesa, "origen" | "humanos" | "computadoras">) {

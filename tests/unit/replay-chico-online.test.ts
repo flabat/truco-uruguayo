@@ -64,7 +64,10 @@ test("tercetos: un solo reparto abre el segundo duelo, preserva el cobro del pri
   assert.deepEqual(fin.puntos, [10, 1]);
   assert.ok(fin.vista && "lance" in fin.vista && fin.vista.historialLances?.length === 2);
   assert.equal("cartas" in fin.vista, false);
-  assert.deepEqual(fin.vista.cobros[0], { equipo: 0, tantos: 7, valor: 15, motivo: "flor", asiento: 0, tantoGanador: 38 });
+  const cobro = { equipo: 0, tantos: 7, valor: 15, motivo: "flor", asiento: 0, tantoGanador: 38 };
+  assert.deepEqual(tercetos.eventos.find(e => e.secuencia === 15)?.cobros, [cobro]);
+  assert.deepEqual(fin.vista.cobros[0], { ...cobro,
+    comparacionFlor: { indiceAccion: 3, participantes: [{ asiento: 0, total: 38 }] } });
 });
 
 test("el lector rechaza una seña de otro perfil, un canto desconocido y un índice de duelo falso", () => {

@@ -1,5 +1,5 @@
 import { equipoDelAsiento, type Asiento, type Equipo, type RepartoOnline } from "./reparto.ts";
-import { participantesDe, type EstadoMano, type Jugada, type VueltaCerrada } from "./mano.ts";
+import { participantesDe, type EstadoMano, type Jugada, type Vuelta, type VueltaCerrada } from "./mano.ts";
 import { faltaDelGanador, restoQuerido, tantosAcreditados } from "./reglas-tercetos.ts";
 import { evaluarTantos } from "./tantos.ts";
 
@@ -46,6 +46,13 @@ export type ResumenLance = LanceTercetos & {
   puntos: readonly [number, number];
 };
 
+/** El árbitro conserva el paño y las declaraciones antes de pasar a los dos asientos siguientes. */
+export type LanceArchivado = ResumenLance & {
+  comparacionFlor?: EstadoOnline["comparacionFlor"];
+  valorTruco: number;
+  vueltaActual: Vuelta | null;
+};
+
 export interface EstadoOnline {
   /** Acción pública que terminó de resolver el envite o la flor, incluidas las consultas. */
   indiceCobroLateral?: number;
@@ -62,7 +69,7 @@ export interface EstadoOnline {
     participantes: readonly { asiento: Asiento; total: number | null }[];
   };
   lance?: LanceTercetos;
-  historialLances?: readonly ResumenLance[];
+  historialLances?: readonly LanceArchivado[];
   mano: EstadoMano<RepartoOnline>;
   puntosInicio: readonly [number, number];
   meta: number;
@@ -280,8 +287,9 @@ function liquidarLateral(estado: EstadoOnline, querido: boolean) {
     tantos += 3 * floresDelCobro(estado.flores, equipo, querido && oferta.tipo === "contraflor-al-resto").length;
   }
   estado.indiceCobroLateral = estado.acciones.length - 1;
-  if (flor && participantes && !esTerceto(estado)) {
-    estado.comparacionFlor = { indiceAccion: estado.indiceCobroLateral, participantes };
+  if (flor && participantes && ganador) {
+    // En tercetos la mesa anuncia sólo el tanto ganador de la flor. Las demás manos siguen tapadas.
+    estado.comparacionFlor = { indiceAccion: estado.indiceCobroLateral, participantes: esTerceto(estado) ? [ganador] : participantes };
   } else if (participantes) {
     estado.comparacionEnvido = { indiceAccion: estado.indiceCobroLateral, participantes: vocesDelEnvido(participantes) };
   }

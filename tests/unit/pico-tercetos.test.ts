@@ -4,6 +4,7 @@ import fixture from "../fixtures/pico-tercetos-v2.json" with { type: "json" };
 import { aDecidir, aplicarOnline, historialPublico, iniciarOnline, marcadorOnline, vistaOnline, vistaTercetos, versionReglasTercetos,
   type AccionOnline, type EstadoOnline, type RepartoOnline } from "@eltruco/motor/mesa-online.ts";
 import { esRepartoOnline, type Asiento } from "@eltruco/motor/reparto.ts";
+import { lancesParaPresentar, tercetosEspectador } from "../../api/tablero-espectador.ts";
 
 const guardado: unknown = fixture.reparto;
 assert.ok(esRepartoOnline(guardado));
@@ -167,4 +168,39 @@ test("el duelo archivado conserva quién cantó su tanto en el envido querido", 
     comparacionEnvido: { indiceAccion: 1, participantes: [{ asiento: 5, total: 4 }, { asiento: 2, total: 37 }] } });
   // Los cobros del árbitro conservan su formato: el replay los compara con lo registrado.
   assert.equal("comparacionEnvido" in estado.historialLances![0].cobros[0], false);
+});
+
+test("el archivo conserva la vuelta interrumpida y sólo la voz pública de la flor ganadora", () => {
+  function hastaElTercero(repartido: RepartoOnline) {
+    let estado = abrir(50, [0, 0], repartido);
+    for (const accion of fixture.acciones) estado = confirmar(estado, accion as AccionOnline);
+    estado = confirmar(estado, { tipo: "carta", asiento: 0, carta: "copas-05" });
+    return confirmar(estado, { tipo: "mazo", asiento: 3 });
+  }
+  let estado = hastaElTercero(reparto);
+  const variante = [...reparto.manos];
+  variante[3] = ["bastos-02", "bastos-03", "bastos-05"];
+  const otro = hastaElTercero({ ...reparto, manos: variante });
+  const archivo = estado.historialLances![1];
+  const flor = { indiceAccion: 3, participantes: [{ asiento: 0, total: 38 }] };
+  assert.deepEqual(archivo.comparacionFlor, flor);
+  assert.equal("comparacionFlor" in archivo.cobros[0], false, "el cobro crudo conserva su formato de replay");
+  const vuelta = { salida: 0, jugadas: [{ asiento: 0, carta: "copas-05" }] };
+  assert.deepEqual(archivo.vueltaActual, vuelta);
+  // Campos adicionales del árbitro, una acción o una jugada nunca pasan a los archivos de la API.
+  Object.assign(archivo, { semilla: "reservada", pruebasDeTantos: reparto.manos[3] });
+  Object.assign(archivo.acciones[0], { sena: "cejas" });
+  Object.assign(archivo.vueltaActual!.jugadas[0], { restantes: reparto.manos[0] });
+  const publico = tercetosEspectador(estado);
+  assert.deepEqual(publico, tercetosEspectador(otro));
+  assert.deepEqual(publico.historialLances[1].cobros[0].comparacionFlor, flor);
+  assert.deepEqual(publico.historialLances[1].vueltaActual, vuelta);
+  assert.deepEqual(lancesParaPresentar(estado), lancesParaPresentar(otro));
+
+  estado = confirmar(estado, { tipo: "carta", asiento: 1, carta: "oros-03" });
+  estado = confirmar(estado, { tipo: "mazo", asiento: 4 });
+  const fin = tercetosEspectador(estado);
+  assert.deepEqual(fin.historialLances, publico.historialLances);
+  assert.equal(fin.lance.duelo, 3);
+  assert.deepEqual(fin.tablero.vueltaActual, { salida: 1, jugadas: [{ asiento: 1, carta: "oros-03" }] });
 });
