@@ -52,7 +52,7 @@ export function lancesParaPresentar(estado: EstadoOnline): ResumenLance[] {
     for (const c of l.cobros) inicio[c.equipo] -= c.tantos;
     const { acciones, cobros, indiceCobroLateral } = hechosPublicos(l, inicio, estado.meta, estado.mano.reparto.respondenSinFlor);
     const { comparacionEnvido: _comparacion, ...resumen } = l;
-    return { ...resumen, acciones, cobros, indiceCobroLateral };
+    return { ...resumen, acciones, cobros, ...(indiceCobroLateral !== undefined && { indiceCobroLateral }) };
   });
 }
 

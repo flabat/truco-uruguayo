@@ -4,6 +4,7 @@ import duelo from "../fixtures/replay-chico/duelo.json" with { type: "json" };
 import parejas from "../fixtures/replay-chico/parejas.json" with { type: "json" };
 import tercetos from "../fixtures/replay-chico/tercetos.json" with { type: "json" };
 import { dueloFlor, dueloMazo } from "../fixtures/duelo-mazo.ts";
+import { repartida } from "./fixtures/audio-publico.ts";
 import { reproducirChico } from "../../api/replay-chico.ts";
 import { iniciarChicoOnline, decidirChicoOnline, vistaChicoOnline } from "../../api/replay-chico-online.ts";
 
@@ -41,6 +42,11 @@ test("tercetos: un solo reparto abre el segundo duelo, preserva el cobro del pri
   const redondilla = reproducirChico(tercetos, 0, 1).vista;
   assert.ok(redondilla && "lance" in redondilla);
   assert.equal(redondilla.lance?.tipo, "redondilla");
+  const archivada = reproducirChico(tercetos, 0, 7).vista;
+  assert.ok(archivada && "historialLances" in archivada);
+  assert.deepEqual(archivada.acciones, [{ tipo: "mazo", asiento: 4 }]);
+  assert.deepEqual(archivada.historialLances[0].acciones, archivada.acciones);
+  assert.equal("indiceCobroLateral" in archivada.historialLances[0], false);
   const espera = reproducirChico(tercetos, 0, 8).vista;
   assert.ok(espera && "lance" in espera);
   assert.deepEqual(espera.lance, { tipo: "pico-a-pico", activos: [5, 2], duelo: 1 });
@@ -94,6 +100,39 @@ test("el replay de una mesa conserva la oportunidad del bot tras la flor y la ar
   assert.deepEqual(vistaChicoOnline(mesa, 1).legales, ["mazo", "truco"]);
   assert.deepEqual(decidirChicoOnline(mesa, { tipo: "mazo", asiento: 1 }).cobros, [{ equipo: 0, tantos: 1, motivo: "truco" }]);
   assert.equal(vistaChicoOnline(reproducirFlor(), 0).turno, 0);
+});
+
+test("la vista del replay filtra el pase histórico y acredita la flor hasta la meta sin modificar las decisiones", () => {
+  for (const anuncia of [false, true]) {
+    const reparto = { ...dueloFlor.reparto, ...(anuncia && { reglaFlor: "inmediata-v2", respondenSinFlor: [1] }) };
+    const inicio = iniciarChicoOnline("duel", reparto, [38, 0], 40, 1, [0]);
+    const decisiones = dueloFlor.acciones.slice(0, 2);
+    const confirmado = decisiones.reduce((p, a) => decidirChicoOnline(p, a), inicio);
+    assert.deepEqual(confirmado.motor.acciones, decisiones);
+    assert.equal(confirmado.cobros[0].tantos, 3);
+    for (const asiento of [0, 1]) {
+      const vista = vistaChicoOnline(confirmado, asiento);
+      assert.deepEqual(vista.acciones, anuncia ? decisiones : decisiones.slice(0, 1));
+      assert.equal(vista.indiceCobroLateral, anuncia ? 1 : 0);
+      assert.deepEqual(vista.cobros, [{ equipo: 0, tantos: 2, motivo: "flor", valor: 3 }]);
+    }
+  }
+});
+
+test("sólo el equipo ve la seña de una consulta privada en el replay", () => {
+  const inicio = iniciarChicoOnline("pairs-private-senas", repartida.mano.reparto, [0, 0], 40, 1);
+  const envido = decidirChicoOnline(inicio, { tipo: "envido", asiento: 1 });
+  const querido = decidirChicoOnline(envido, { tipo: "quiero", asiento: 2 });
+  const paso = { tipo: "paso-flor", asiento: 3 };
+  const conSena = decidirChicoOnline(querido, { ...paso, sena: "cejas" });
+  assert.deepEqual(conSena.turnos.at(-1), { action: paso, awards: [], signal: "cejas" });
+  for (const asiento of [0, 1, 2, 3]) {
+    const vista = vistaChicoOnline(conSena, asiento);
+    assert.deepEqual(vista.acciones, querido.motor.acciones);
+    assert.ok("turnos" in vista);
+    const delEquipo = asiento % 2 === 1 ? [{ action: paso, awards: [], signal: "cejas", trasAcciones: 2 }] : [];
+    assert.deepEqual(vista.turnos, [...querido.turnos, ...delEquipo]);
+  }
 });
 
 test("una corrección de la computadora requiere la propuesta original", () => {
