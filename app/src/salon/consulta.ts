@@ -10,7 +10,8 @@ export interface VistaConsulta<T> {
 export function crearConsulta<T>({ leer, intervalo, alCambiar, programar = globalThis }: {
   leer: (etag: string | null, signal: AbortSignal) => Promise<Lectura<T>>;
   intervalo: number;
-  alCambiar: (vista: VistaConsulta<T>) => void;
+  /** Una lectura exitosa después de una interrupción sirve de base para las próximas jugadas. */
+  alCambiar: (vista: VistaConsulta<T>, nuevaBase: boolean) => void;
   programar?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
 }) {
   let vista: VistaConsulta<T> = { datos: null, estado: "cargando" };
@@ -19,10 +20,13 @@ export function crearConsulta<T>({ leer, intervalo, alCambiar, programar = globa
   let timer: ReturnType<typeof setTimeout> | undefined;
   let final = false;
   let suspendida = false;
+  let necesitaBase = true;
 
   const mostrar = (nueva: VistaConsulta<T>) => {
     vista = nueva;
-    alCambiar(vista);
+    const nuevaBase = necesitaBase && vista.estado === "listo";
+    necesitaBase = vista.estado !== "listo";
+    alCambiar(vista, nuevaBase);
   };
 
   async function consultar() {
@@ -67,6 +71,7 @@ export function crearConsulta<T>({ leer, intervalo, alCambiar, programar = globa
     },
     suspender() {
       suspendida = true;
+      necesitaBase = true;
       cortar();
     },
     /** Lee de inmediato, salvo que ya haya una lectura o un temporizador en curso. */

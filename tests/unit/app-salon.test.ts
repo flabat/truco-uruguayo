@@ -157,10 +157,14 @@ test("entre varias mesas prioriza el turno en las recientes y pliega desde siete
 function consultaDePrueba(respuestas: Array<Lectura<number> | Error>) {
   mock.timers.enable({ apis: ["setTimeout"] });
   const vistas: VistaConsulta<number>[] = [];
+  const nuevasBases: boolean[] = [];
   const etags: Array<string | null> = [];
   const consulta = crearConsulta<number>({
     intervalo: 1000,
-    alCambiar: vista => vistas.push(vista),
+    alCambiar: (vista, nuevaBase) => {
+      vistas.push(vista);
+      if (vista.estado === "listo") nuevasBases.push(nuevaBase);
+    },
     leer: async etag => {
       etags.push(etag);
       const r = respuestas.shift();
@@ -169,9 +173,41 @@ function consultaDePrueba(respuestas: Array<Lectura<number> | Error>) {
       return r;
     },
   });
-  return { consulta, vistas, etags };
+  return { consulta, vistas, etags, nuevasBases };
 }
 const pausa = () => new Promise(resolver => setImmediate(resolver));
+
+for (const recuperada of [200, 304] as const) {
+  test(`el visor toma una base silenciosa al abrir, reanudar y recuperarse con ${recuperada}`, async () => {
+    const primera = { estado: 200, datos: 1, etag: "a" } as const;
+    const siguiente = { estado: 200, datos: 2, etag: "b" } as const;
+    const base = recuperada === 304 ? { estado: 304 } as const : siguiente;
+    const { consulta, nuevasBases } = consultaDePrueba([
+      primera, siguiente, base, siguiente, new Error("red"), base, siguiente,
+    ]);
+    async function proxima() {
+      mock.timers.tick(1000);
+      await pausa();
+    }
+    try {
+      consulta.iniciar();
+      await pausa();
+      await proxima();
+      consulta.suspender();
+      consulta.reanudar();
+      await pausa();
+      await proxima();
+      await proxima();
+      consulta.reintentar();
+      await pausa();
+      await proxima();
+      assert.deepEqual(nuevasBases, [true, false, true, false, true, false]);
+    } finally {
+      consulta.detener();
+      mock.timers.reset();
+    }
+  });
+}
 
 test("la consulta del salón conserva los datos ante 304 y errores", async () => {
   const { consulta, vistas, etags } = consultaDePrueba([

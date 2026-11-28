@@ -5,6 +5,7 @@ import { vozDeIndicacion, type Nombre } from "@eltruco/cliente/textos.ts";
 import { vocesEnAccion, type Voz } from "@eltruco/cliente/voces.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import { textoDeIndicacion, type FrasePie } from "@eltruco/motor/senas-pie.ts";
+import type { ObservadaVersionada } from "./modelo.ts";
 import { duracionDelReparto } from "./movimiento.ts";
 
 export const entreCartasLiviano = 250;
@@ -71,9 +72,9 @@ export function duracion(paso: Paso<unknown>, liviano: boolean): number {
 }
 
 /** Lo que tarda el reparto que anuncian `eventos`, o 0 si no hay. La cola no avanza mientras tanto. */
-export function esperaDelReparto(eventos: readonly Evento[], partida: unknown, liviano: boolean): number {
-  if (!eventos.some(e => e.tipo === "reparto") || !esMostrada(partida)) return 0;
-  return duracionDelReparto(liviano, partida.vista.equipoPorAsiento.length);
+export function esperaDelReparto(eventos: readonly Evento[], partida: EntradaDeMesa | undefined, liviano: boolean): number {
+  if (!partida || !eventos.some(e => e.tipo === "reparto")) return 0;
+  return duracionDelReparto(liviano, paraEventos(partida).vista.equipoPorAsiento.length);
 }
 
 /** Cuánto queda en pantalla `paso`: su espera más lo que falte del reparto que termina en `repartoHasta`. */
@@ -90,7 +91,30 @@ export type Evento =
   | { tipo: "cobro"; equipo: number; tantos: number; nuestro: boolean }
   | { tipo: "chico"; nuestro: boolean };
 
-type Mostrada = Partida | PartidaTercetos;
+export type EntradaDeMesa = Partida | PartidaTercetos | ObservadaVersionada;
+
+/** Sólo los hechos que se pueden anunciar a la mesa. Mirar carece de asiento propio. */
+interface Mostrada {
+  manoNumero: number;
+  lance: Pick<Partida["lance"] | PartidaTercetos["lance"], "tipo" | "duelo">;
+  vista: Pick<Partida["vista"], "dador" | "acciones" | "vueltas" | "cobros" | "indiceCobroLateral">
+    & { equipoPorAsiento: readonly number[] };
+  indicaciones?: Partida["indicaciones"];
+  ganadorPartida: number | null;
+}
+
+function paraEventos(partida: EntradaDeMesa): Mostrada {
+  if (!("mesa" in partida)) return partida;
+  const { mesa } = partida;
+  const { dador, acciones, vueltas, cobros, indicaciones } = mesa.tablero;
+  return {
+    manoNumero: mesa.manoNumero,
+    lance: { tipo: "simple", duelo: null },
+    vista: { dador, acciones, vueltas, cobros, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
+    indicaciones,
+    ganadorPartida: mesa.estado === "terminada" ? (mesa.puntos[0] > mesa.puntos[1] ? 0 : 1) : null,
+  };
+}
 
 // Solo estos cantos esperan una respuesta de quien los recibe.
 const piden = ["truco", "retruco", "vale-cuatro", "envido", "real-envido", "falta-envido",
@@ -176,12 +200,8 @@ export function eventosEntre(antes: Mostrada | undefined, despues: Mostrada, miA
 }
 
 interface EnPantalla {
-  partida: unknown;
+  partida: EntradaDeMesa | undefined;
   voz?: Voz;
-}
-
-export function esMostrada(p: unknown): p is Mostrada {
-  return typeof p === "object" && p !== null && "vista" in p && p.vista != null;
 }
 
 // Sin un paso que lo presente, una jugada ajena nueva o un cambio de duelo es un salto al presente.
@@ -195,9 +215,9 @@ function salto(antes: Mostrada, despues: Mostrada, miAsiento: number | null) {
  * Lo que se anuncia la primera vez que la pantalla muestra una partida. Si la espera de la mesa
  * se vio en la sala (`presencio`), su primera mano se reparte a la vista; si no, aparece repartida.
  */
-export function eventosAlAbrir(partida: unknown, presencio: boolean): Evento[] {
-  if (!presencio || !esMostrada(partida) || partida.manoNumero !== 1) return [];
-  return [{ tipo: "reparto", dador: partida.vista.dador }];
+export function eventosAlAbrir(partida: EntradaDeMesa | undefined, presencio: boolean): Evento[] {
+  if (!presencio || !partida || partida.manoNumero !== 1) return [];
+  return [{ tipo: "reparto", dador: paraEventos(partida).vista.dador }];
 }
 
 /**
@@ -208,17 +228,19 @@ export function eventosAlAbrir(partida: unknown, presencio: boolean): Evento[] {
 export function eventosEnPantalla(previo: EnPantalla, actual: EnPantalla, porPaso: boolean,
     miAsiento: number | null, nombre?: Nombre): Evento[] {
   const { partida, voz } = actual;
-  if (!esMostrada(partida) || !esMostrada(previo.partida)) return [];
+  if (!partida || !previo.partida) return [];
   if (previo.partida === partida && previo.voz === voz) return [];
-  let eventos = eventosEntre(previo.partida, partida, miAsiento, nombre);
-  if (!porPaso && salto(previo.partida, partida, miAsiento)) {
+  const antes = paraEventos(previo.partida);
+  const despues = paraEventos(partida);
+  let eventos = eventosEntre(antes, despues, miAsiento, nombre);
+  if (!porPaso && salto(antes, despues, miAsiento)) {
     return eventos.filter(e => e.tipo === "reparto" || e.tipo === "chico");
   }
   if (voz) {
     // Las voces de una misma acción tienen un paso cada una: suena la que está en pantalla.
     const donde = eventos.findIndex(e => e.tipo !== "reparto" && e.tipo !== "carta");
     eventos = eventos.filter(e => e.tipo !== "canto");
-    if (voz !== previo.voz) eventos.splice(donde < 0 ? eventos.length : donde, 0, cantoDeVoz(partida, voz, miAsiento));
+    if (voz !== previo.voz) eventos.splice(donde < 0 ? eventos.length : donde, 0, cantoDeVoz(despues, voz, miAsiento));
   }
   return eventos;
 }
