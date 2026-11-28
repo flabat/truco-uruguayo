@@ -7,8 +7,8 @@ import { abrirAparte } from "../web.ts";
 import { BotonDeHoja, estilosDeHoja } from "./PartesDeHoja.tsx";
 
 /** La voz de la mesa por Discord, con el mismo alcance que `VozDiscord` de la mesa web. */
-export function HojaVoz({ ruta, disponible, espectador, exhibicion }: {
-  ruta: string;
+export function HojaVoz({ rutaVoz, disponible, espectador, exhibicion }: {
+  rutaVoz: string;
   disponible: boolean;
   espectador?: boolean;
   exhibicion?: boolean;
@@ -34,7 +34,7 @@ export function HojaVoz({ ruta, disponible, espectador, exhibicion }: {
     ocupar(true);
     avisar("Preparando el enlace…");
     try {
-      guardar(await cliente.pedir<{ enlace: string; vence: string }>(ruta + "/voz", {}, controller.signal));
+      guardar(await cliente.pedir<{ enlace: string; vence: string }>(rutaVoz, {}, controller.signal));
       avisar("Enlace listo.");
     } catch (e) {
       if (!controller.signal.aborted) avisar(mensajeDe(e));
