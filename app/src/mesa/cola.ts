@@ -39,9 +39,11 @@ export function colaInicial<T extends Versionada>(actual: T, presencio: boolean,
 export function recibir<T extends Versionada>(c: Cola<T>, actual: T, presencio: boolean, reconexion: number,
     pasosNuevos: PasosNuevos<T>): Cola<T> {
   if (actual === c.recibida && reconexion === c.reconexion) return c;
-  if (reconexion !== c.reconexion || (c.recibida && (!actual || !lecturaContinua(c.recibida, actual)))) {
+  const lectura = c.recibida && actual ? compararLecturas(c.recibida, actual) : undefined;
+  if (reconexion !== c.reconexion || (c.recibida && (!actual || lectura === "salto"))) {
     return { recibida: actual, reconexion, base: c.base + 1, turno: c.turno + 1, pasos: [], cargado: null };
   }
+  if (lectura === "anterior") return c;
   if (actual && c.recibida && mismaPosicion(c.recibida, actual)) {
     let cargado = c.cargado;
     const pasos = c.pasos.map(p => {
@@ -124,23 +126,36 @@ function paraEventos(partida: EntradaDeMesa): Mostrada {
 }
 
 /** Compara las lecturas autorizadas, antes de construir o consumir los pasos intermedios. */
-function lecturaContinua(anterior: EntradaDeMesa, actual: EntradaDeMesa) {
-  if (("mesa" in anterior) !== ("mesa" in actual)) return false;
+function compararLecturas(anterior: EntradaDeMesa, actual: EntradaDeMesa): "continua" | "anterior" | "salto" {
+  if (("mesa" in anterior) !== ("mesa" in actual)) return "salto";
   if ("mesa" in anterior && "mesa" in actual && (anterior.mesa.id !== actual.mesa.id
-      || (actual.mesa.estado === "interrumpida" && anterior.mesa.estado !== "interrumpida"))) return false;
+      || (actual.mesa.estado === "interrumpida" && anterior.mesa.estado !== "interrumpida"))) return "salto";
   const a = paraEventos(anterior);
   const b = paraEventos(actual);
   if (a.manoNumero !== b.manoNumero) {
-    return b.manoNumero === a.manoNumero + 1 && a.vista.resultado != null && a.ganadorPartida == null;
+    return b.manoNumero === a.manoNumero + 1 && a.vista.resultado != null && a.ganadorPartida == null ? "continua" : "salto";
   }
   const previo = { ...a.vista, indicaciones: a.indicaciones };
   if (a.lance.tipo === b.lance.tipo && a.lance.duelo === b.lance.duelo) {
-    return continuaLance(previo, { ...b.vista, indicaciones: b.indicaciones });
+    if (!continuaLance(previo, { ...b.vista, indicaciones: b.indicaciones })) return "salto";
+    const mismoCursor = a.vista.acciones.length === b.vista.acciones.length
+      && (a.indicaciones?.length ?? 0) === (b.indicaciones?.length ?? 0);
+    if (!mismoCursor) return "continua";
+    // Un pase de flor privado o un abandono pueden confirmar el cobro o el cierre sin sumar
+    // una acción pública. La instantánea previa no puede deshacer esa confirmación.
+    const chicoPrevio = "mesa" in anterior ? anterior.mesa.estado === "terminada" : a.ganadorPartida != null;
+    const chicoActual = "mesa" in actual ? actual.mesa.estado === "terminada" : b.ganadorPartida != null;
+    const nuevoCierre = (chicoActual && !chicoPrevio) || (b.vista.resultado != null && a.vista.resultado == null);
+    const perdioConfirmacion = b.vista.cobros.length < a.vista.cobros.length
+      || (a.vista.resultado != null && b.vista.resultado == null) || (chicoPrevio && !chicoActual);
+    if (perdioConfirmacion && !nuevoCierre
+        && cobrosNuevos(a.vista.cobros, b.vista.cobros).length === 0) return "anterior";
+    return "continua";
   }
   if ("mesa" in actual || actual.formato !== "triples" || a.lance.duelo == null || b.lance.duelo == null
-      || a.lance.duelo >= b.lance.duelo) return false;
+      || a.lance.duelo >= b.lance.duelo) return "salto";
   const archivo = actual.historialLances.find(l => l.duelo === a.lance.duelo);
-  return !!archivo && continuaLance(previo, archivo);
+  return archivo && continuaLance(previo, archivo) ? "continua" : "salto";
 }
 
 function mismaPosicion(anterior: EntradaDeMesa, actual: EntradaDeMesa) {
@@ -179,6 +194,17 @@ export function cantoDeVoz(partida: Mostrada, voz: Voz, miAsiento: number | null
 function mismoLance(antes: Mostrada, despues: Mostrada) {
   return antes.manoNumero === despues.manoNumero && antes.lance.tipo === despues.lance.tipo
     && antes.lance.duelo === despues.lance.duelo && antes.vista.acciones.length <= despues.vista.acciones.length;
+}
+
+// El cobro del truco puede cambiar la posición de los demás cobros al terminar la mano.
+function cobrosNuevos(antes: Mostrada["vista"]["cobros"], despues: Mostrada["vista"]["cobros"]) {
+  const vistos = [...antes];
+  return despues.filter(c => {
+    const i = vistos.findIndex(v => v.motivo === c.motivo && v.equipo === c.equipo && v.tantos === c.tantos);
+    if (i < 0) return true;
+    vistos.splice(i, 1);
+    return false;
+  });
 }
 
 /**
@@ -220,14 +246,7 @@ export function eventosEntre(antes: Mostrada | undefined, despues: Mostrada, miA
     eventos.push({ tipo: "vuelta", ganador: ganada?.asiento ?? null, nuestra: mio != null && ganada?.equipo === mio });
   }
 
-  // Un cobro puede cambiar de lugar entre dos pasos (el del truco se suma al final de la mano).
-  const yaCobrados = [...base.cobros];
-  for (const c of vista.cobros) {
-    const visto = yaCobrados.findIndex(y => y.motivo === c.motivo && y.equipo === c.equipo && y.tantos === c.tantos);
-    if (visto >= 0) {
-      yaCobrados.splice(visto, 1);
-      continue;
-    }
+  for (const c of cobrosNuevos(base.cobros, vista.cobros)) {
     eventos.push({ tipo: "cobro", equipo: c.equipo, tantos: c.tantos, nuestro: mio != null && c.equipo === mio });
   }
 
@@ -269,7 +288,7 @@ export function eventosEnPantalla(previo: EnPantalla, actual: EnPantalla, porPas
   const { partida, voz } = actual;
   if (!partida || !previo.partida) return [];
   if (previo.partida === partida && previo.voz === voz) return [];
-  if (!porPaso && !lecturaContinua(previo.partida, partida)) return [];
+  if (!porPaso && compararLecturas(previo.partida, partida) !== "continua") return [];
   const antes = paraEventos(previo.partida);
   const despues = paraEventos(partida);
   let eventos = eventosEntre(antes, despues, miAsiento, nombre);

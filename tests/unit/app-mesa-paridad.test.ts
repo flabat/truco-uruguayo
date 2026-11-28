@@ -204,8 +204,27 @@ for (const [ruta, recorrido] of Object.entries(recorridos)) {
     const { hechos } = comprobarLote(lecturas, recorrido);
     const traza = hechos.map(({ evento }) => evento.tipo === "canto" ? [evento.asiento, evento.texto] : evento.tipo);
     assert.deepEqual(traza, [[1, "Envido"], [2, "Quiero"], [1, "7 de envido"], [2, "Son buenas"], [0, "Son buenas"], "cobro"]);
+    const antesDelCobro = lecturas[2];
+    const cobrada = lecturas.at(-1)!;
+    const revalidada = recorrido([...lecturas, antesDelCobro, cobrada]);
+    assert.deepEqual(revalidada.hechos, hechos, "una lectura anterior con las mismas acciones públicas no vuelve a abrir el cobro");
   });
 }
+
+test("Mirar conserva el cierre ya confirmado al revalidar y acepta una base nueva al reconectar", () => {
+  const activa = mirar({ estado: repartida });
+  const fin = versionarObservada({ ...activa.mesa, estado: "terminada", cierreChico: { ganador: 0 } });
+  const cola = recibir(colaInicial(activa, false, 0, pasosDelEspectador), fin, false, 0, pasosDelEspectador);
+  assert.equal(recibir(cola, activa, false, 0, pasosDelEspectador), cola, "un estado anterior no cambia el paso en pantalla");
+  const corregida = versionarObservada({ ...fin.mesa, vozDisponible: true });
+  assert.equal(recibir(cola, corregida, false, 0, pasosDelEspectador).recibida, corregida);
+  const nueva = recibir(cola, activa, false, 1, pasosDelEspectador);
+  assert.equal(nueva.recibida, activa);
+  assert.deepEqual(nueva.pasos, []);
+  const inaccesible = recibir(cola, undefined, false, 0, pasosDelEspectador);
+  assert.equal(inaccesible.recibida, undefined);
+  assert.deepEqual(inaccesible.pasos, []);
+});
 
 function comprobarCierrePendiente<T extends EntradaDeMesa | undefined>(proyectar: (lectura: Lectura) => T,
     pasos: PasosNuevos<T>, mostrar: (pantalla: ReturnType<typeof enPantalla<T>>) => MesaVisible) {
