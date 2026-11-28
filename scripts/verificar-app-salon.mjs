@@ -11,6 +11,7 @@ import { chromium, expect } from "@playwright/test";
 import { mazo } from "@eltruco/motor/cartas.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
+import { probarSalonEnVivo } from "./probar-salon-en-vivo.mjs";
 
 const web = process.argv[2];
 const browser = await chromium.launch();
@@ -127,7 +128,7 @@ async function probarParejas() {
   await expect(fila).toBeVisible(espera);
   await expect(fila).toContainText("Parejas");
   await expect(fila).toContainText("2 personas y 2 computadoras");
-  await boton(fila, "Mirar").click();
+  await fila.getByRole("button", { name: /^Mirar partida / }).click();
   await clara.waitForURL(`/jugar/mirar/${id}`);
   // La mesa nueva, sin mano ni Cantos: el tanteador nombra a cada pareja.
   await expect(clara.getByTestId("mesa")).toBeVisible(espera);
@@ -342,6 +343,7 @@ async function probarCambioDeCuentaEntrePestanas(dueloDeEva) {
 }
 
 try {
+  await probarSalonEnVivo(pagina);
   const parejas = await probarParejas();
   const duelo = await probarDuelo();
   const sala = await probarParidadConJugar();

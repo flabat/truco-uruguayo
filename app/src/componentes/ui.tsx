@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colores, fuentes } from "../tema.ts";
 
 /** Pantalla con la franja de paño arriba y una columna de papel centrada. */
-export function Pantalla({ titulo, children }: { titulo: string; children: ReactNode }) {
+export function Pantalla({ titulo, accion, children }: { titulo: string; accion?: ReactNode; children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const encabezado = <Text role="heading" aria-level={1} style={estilos.titulo}>{titulo}</Text>;
   return (
     <SafeAreaView style={estilos.fondo} edges={["top", "bottom"]}>
       <View style={estilos.pano}>
@@ -12,7 +14,12 @@ export function Pantalla({ titulo, children }: { titulo: string; children: React
       </View>
       <ScrollView contentContainerStyle={estilos.contenido}>
         <View style={estilos.columna}>
-          <Text role="heading" aria-level={1} style={estilos.titulo}>{titulo}</Text>
+          {accion ? (
+            <View style={[estilos.encabezado, width >= 600 && estilos.encabezadoAncho]}>
+              {encabezado}
+              {accion}
+            </View>
+          ) : encabezado}
           {children}
         </View>
       </ScrollView>
@@ -74,6 +81,8 @@ export const estilos = StyleSheet.create({
   marca: { color: colores.papel, fontFamily: fuentes.titulo, fontSize: 22 },
   contenido: { padding: 16, alignItems: "center" },
   columna: { width: "100%", maxWidth: 480, gap: 16 },
+  encabezado: { gap: 8 },
+  encabezadoAncho: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   titulo: { color: colores.tinta, fontFamily: fuentes.titulo, fontSize: 32, marginTop: 8 },
   parrafo: { color: colores.tinta, fontFamily: fuentes.texto, fontSize: 16, lineHeight: 24 },
   aviso: {
