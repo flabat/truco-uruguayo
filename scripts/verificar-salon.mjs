@@ -215,5 +215,23 @@ try {
   assert.equal(cedida.asientos[1].tipo, "computadora");
   assert.equal(cedida.origen, "humana");
   assert.ok((await ok("", lector)).datos.mesas.some(m => m.id === conReemplazo.id && m.computadoras === 1));
+  // En duelo la salida cierra el chico incluso sin haber jugado la primera carta.
+  const { rows: [duelo] } = await pool.query(`INSERT INTO juego.mesas(modo, meta, creador, invitacion, publica)
+    VALUES ('1v1',30,$1,$2,true) RETURNING id`, [ana.id, randomUUID()]);
+  await pool.query(`INSERT INTO juego.asientos(mesa,asiento,jugador,computadora)
+    VALUES ($1,0,$2,false),($1,1,$3,false)`, [duelo.id, ana.id, rival.id]);
+  await partidas.leer(duelo.id, ana.id);
+  const primerReparto = await ok(duelo.id, lector);
+  assert.equal(primerReparto.datos.estado, "en-juego");
+  assert.ok((await ok("", lector)).datos.mesas.some(m => m.id === duelo.id));
+  await salir(duelo.id, rival);
+  const abandono = await leer(duelo.id, lector, primerReparto.tag);
+  assert.equal(abandono.status, 200);
+  assert.equal((await abandono.json()).estado, "terminada");
+  const tagFinal = abandono.headers.get("etag");
+  assert.equal((await leer(duelo.id, lector, tagFinal)).status, 304);
+  assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === duelo.id));
+  await pool.query("UPDATE juego.mesas SET fin_publico=now()-interval '31 minutes' WHERE id=$1", [duelo.id]);
+  assert.equal((await leer(duelo.id, lector, tagFinal)).status, 404);
   console.log("Lecturas neutrales idénticas con dos cuentas, cartas permutadas y cuatro señas o silencio. Caché, acceso, frescura y cierre verificados.");
 } finally { await pool.end(); }
