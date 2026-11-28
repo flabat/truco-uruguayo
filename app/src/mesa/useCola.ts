@@ -3,8 +3,8 @@ import type { PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
 import type { Nombre } from "@eltruco/cliente/textos.ts";
 import type { Voz } from "@eltruco/cliente/voces.ts";
 import {
-  avanzar, colaInicial, enPantalla, esperaDelPaso, esperaDelReparto, eventosAlAbrir, eventosEnPantalla, esMostrada, recibir,
-  type Evento, type Versionada,
+  avanzar, colaInicial, enPantalla, esperaDelPaso, esperaDelReparto, eventosAlAbrir, eventosEnPantalla, recibir,
+  type EntradaDeMesa, type Evento,
 } from "./cola.ts";
 
 interface Opciones {
@@ -19,7 +19,7 @@ interface Opciones {
  * Presenta en orden las jugadas que llegan juntas. A diferencia de la web, no espera las
  * imágenes: la app precarga los naipes.
  */
-export function useColaDePresentacion<T extends Versionada>(actual: T, presencio: boolean, reconexion: number,
+export function useColaDePresentacion<T extends EntradaDeMesa | undefined>(actual: T, presencio: boolean, reconexion: number,
     pasosNuevos: PasosNuevos<T>, opciones: Opciones): { partida: T; presentando: boolean; voz?: Voz } {
   const [guardada, guardar] = useState(() => colaInicial(actual, presencio, reconexion, pasosNuevos));
   const cola = recibir(guardada, actual, presencio, reconexion, pasosNuevos);
@@ -60,7 +60,7 @@ export function useColaDePresentacion<T extends Versionada>(actual: T, presencio
     const { alEvento, miAsiento, nombre } = opcionesVigentes.current;
     let eventos: Evento[];
     if (!abierta.current) {
-      if (!esMostrada(partida)) return;
+      if (!partida) return;
       abierta.current = true;
       eventos = eventosAlAbrir(partida, presencio);
     } else {

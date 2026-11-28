@@ -33,13 +33,17 @@ export function crearClienteApp(opciones: OpcionesCliente & { base: string }) {
     url,
 
     /** Lectura periódica del salón y del visor, con `If-None-Match` para no bajar lo que no cambió. */
-    async consultar<T>(ruta: string, etag: string | null, signal?: AbortSignal): Promise<Lectura<T>> {
+    async consultar<T>(ruta: string, etag: string | null, signal?: AbortSignal, alFechaServidor?: (fecha: number) => void): Promise<Lectura<T>> {
       const sesion = opciones.sesion?.();
       const headers: Record<string, string> = {
         ...(sesion && { Authorization: "Bearer " + sesion }),
         ...(etag && { "If-None-Match": etag }),
       };
       const respuesta = await (opciones.fetch ?? fetch)(url(ruta), { cache: "no-store", signal, headers });
+      if (alFechaServidor && !signal?.aborted) {
+        const fecha = Date.parse(respuesta.headers.get("Date") ?? "");
+        if (Number.isFinite(fecha)) alFechaServidor(fecha);
+      }
       if (respuesta.status === 304 || respuesta.status === 401 || respuesta.status === 404) return { estado: respuesta.status };
       if (!respuesta.ok) throw new ErrorMesa(respuesta.status, "No se pudo consultar el salón.");
       return { estado: 200, datos: await respuesta.json() as T, etag: respuesta.headers.get("ETag") };
