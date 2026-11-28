@@ -13,6 +13,8 @@ interface Contexto<Fase extends FaseRepartida | "sin-repartir"> {
 interface Marcador {
   /** El servidor ya filtró las consultas privadas de las acciones y tradujo sus anclas. */
   accionesPublicas?: true;
+  /** Sólo en memoria al leer un servidor anterior: posición original correspondiente a cada prefijo visible. */
+  posicionesDeReporte?: readonly number[];
   versionSenas?: string | null;
   pie?: VistaPie;
   indicaciones?: readonly IndicacionPie[];
@@ -85,6 +87,17 @@ export function historialDeRecibo(partida: RespuestaPartida, asiento: Asiento): 
   return { ...partida, turnos: turnosParaPresentar(partida.turnos, asiento, "filtrados") };
 }
 
+function posicionesDeReporte(partida: SimpleRecibida | TercetosRecibida) {
+  const anteriores = partida.formato === "triples"
+    ? partida.historialLances.filter(l => l.duelo !== partida.lance.duelo).flatMap(l => l.acciones) : [];
+  const acciones = [...anteriores, ...partida.vista.acciones];
+  if (!acciones.some(a => a.tipo === "paso-flor")) return {};
+  const posiciones = [0];
+  acciones.forEach((a, i) => { if (a.tipo !== "paso-flor") posiciones.push(i + 1); });
+  posiciones[posiciones.length - 1] = acciones.length;
+  return { posicionesDeReporte: posiciones };
+}
+
 /** También lee recibos anteriores usando exclusivamente la proyección del asiento en esa versión. */
 export function normalizarPartida(partida: SinRepartirRecibida): PartidaSinRepartir;
 export function normalizarPartida(partida: SimpleRecibida): Partida;
@@ -94,7 +107,7 @@ export function normalizarPartida(entrada: RespuestaPartida): PartidaJugador {
   if (entrada.vista === null) {
     return { ...entrada, contexto: entrada.contexto ?? { versionVista: 1, fase: "sin-repartir" } };
   }
-  const partida = entrada.accionesPublicas ? entrada : historialAnterior(entrada);
+  const partida = entrada.accionesPublicas ? entrada : { ...historialAnterior(entrada), ...posicionesDeReporte(entrada) };
   const contexto: Contexto<FaseRepartida> = partida.contexto ?? {
     versionVista: 1,
     fase: partida.ganadorPartida != null ? "chico-terminado" : partida.vista.resultado ? "reparto-cerrado" : "en-juego",

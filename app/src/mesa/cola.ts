@@ -113,11 +113,11 @@ interface Mostrada {
 function paraEventos(partida: EntradaDeMesa): Mostrada {
   if (!("mesa" in partida)) return partida;
   const { mesa } = partida;
-  const { dador, acciones, vueltas, cobros, indicaciones, resultado } = mesa.tablero;
+  const { dador, acciones, vueltas, cobros, indicaciones, resultado, indiceCobroLateral } = mesa.tablero;
   return {
     manoNumero: mesa.manoNumero,
     lance: { tipo: "simple", duelo: null },
-    vista: { dador, acciones, vueltas, cobros, resultado, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
+    vista: { dador, acciones, vueltas, cobros, resultado, indiceCobroLateral, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
     indicaciones,
     ganadorPartida: ganadorDelChicoObservado(mesa),
   };

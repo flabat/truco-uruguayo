@@ -7,7 +7,7 @@ import { useMesa } from "@eltruco/cliente/use-mesa.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { router, type Href } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Boton, Cargando, Pantalla, Parrafo } from "../componentes/ui.tsx";
 import { useSesion } from "../ingreso/contexto.tsx";
 import { cliente } from "../ingreso/plataforma.ts";
@@ -55,15 +55,11 @@ function MesaActiva({ id }: { id: string }) {
   const [eventos] = useState(crearEventos);
   // Se lee una sola vez: la marca de la sala se consume al abrir la mesa.
   const [presencio] = useState(() => presencioElReparto(id));
-  const { ruta, mesa, partida: lectura, conectada, reconexion, error, refrescar, abandonar, reemplazar } =
+  const { ruta, mesa, partida: lectura, conectada, enCorte, reconexion, error, refrescar, abandonar, reemplazar } =
     useMesa(cliente, id, presencio, avisosDeApp);
-  // La lectura inicial puede llegar antes del socket. Un corte posterior cancela la presentación en curso.
-  const estuvoConectada = useRef(false);
-  useLayoutEffect(() => { if (conectada) estuvoConectada.current = true; }, [conectada]);
-  const cortada = !conectada && estuvoConectada.current;
-  const epoca = 2 * reconexion + Number(cortada);
+  const epoca = 2 * reconexion + Number(enCorte);
   useEfectos(eventos, cargadas && preferencias.hapticos, mesa?.asientos.length ?? 0,
-    !error && !mesa?.cancelada && !cortada, epoca);
+    !error && !mesa?.cancelada && !enCorte, epoca);
   const recibida = !error && !mesa?.cancelada && lectura?.vista ? lectura : undefined;
   const simple: Partida | undefined = recibida && recibida.formato !== "triples" ? recibida as Partida : undefined;
   const tercetos: PartidaTercetos | undefined = recibida?.formato === "triples" ? recibida as PartidaTercetos : undefined;

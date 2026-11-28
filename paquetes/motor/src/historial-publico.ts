@@ -3,7 +3,7 @@ import type { AccionOnline, VistaOnline } from "./mesa-online.ts";
 import type { Asiento } from "./reparto.ts";
 
 /** Sólo un reparto que habilitó la respuesta de ese asiento hace audible «Yo no canto». */
-export function esAccionPublica(accion: AccionOnline, responden?: readonly number[] | null) {
+export function esAccionPublica(accion: { tipo: AccionOnline["tipo"]; asiento: number }, responden?: readonly number[] | null) {
   return accion.tipo !== "paso-flor" || responden?.includes(accion.asiento) === true;
 }
 
