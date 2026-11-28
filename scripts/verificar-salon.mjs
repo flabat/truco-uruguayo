@@ -21,7 +21,7 @@ async function cuenta() {
   await pool.query("INSERT INTO juego.sesiones(clave,jugador) VALUES ($1,$2)", [clave, fila.id]);
   return { id: fila.id, clave, cookie: "truco_sesion=" + token };
 }
-const leer = (id, lector, tag) => fetch(base + (id ? "/" + id : ""), { headers: {
+const leer = (id, lector, tag, version) => fetch(base + (id ? "/" + id : "") + (version ? "?vista=" + version : ""), { headers: {
   ...(lector && { Cookie: lector.cookie }), ...(tag && { "If-None-Match": tag }),
 } });
 async function ok(id, lector) {
@@ -77,6 +77,20 @@ try {
   const lista = await ok("", lector);
   const filas = lista.datos.mesas.filter(m => m.id === id || m.id === expo.id);
   assert.deepEqual(filas.map(m => [m.id,m.humanos,m.computadoras]), [[id,4,0],[expo.id,0,4]]);
+  const ampliada = await leer("", lector, null, "2");
+  assert.equal(ampliada.status, 200);
+  const catalogo = await ampliada.json();
+  assert.equal(catalogo.versionVista, 2);
+  assert.ok(!("versionVista" in lista.datos));
+  assert.deepEqual(catalogo.mesas.filter(m => m.id === id || m.id === expo.id), filas);
+  assert.equal((await leer("", lector, lista.tag, "2")).status, 200);
+  assert.equal((await leer("", otro, ampliada.headers.get("etag"), "2")).status, 304);
+  const ordinaria = await ok(id, lector);
+  for (const version of ["2", "999"]) {
+    const misma = await leer(id, otro, ordinaria.tag, version);
+    assert.equal(misma.status, 304, "la forma y el ETag de parejas siguen siendo compatibles");
+    assert.deepEqual(misma.headers.get("vary")?.toLowerCase().split(/,\s*/).sort(), ["authorization", "cookie"]);
+  }
   for (const campo of ["versionReglas", "politica", "edicionModelo"])
     assert.ok(filas.every(m => !(campo in m)));
   const sinEdicion = await ok(expo.id, lector);

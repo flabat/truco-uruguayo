@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import {
-  aDecidir, aplicarOnline, historialPublico, iniciarOnline, marcadorOnline, versionReglasTercetos, vistaTercetos,
+  aDecidir, aplicarOnline, iniciarOnline, marcadorOnline, versionReglasTercetos, vistaTercetos,
   type AccionOnline, type EstadoOnline, type RepartoOnline,
 } from "@eltruco/motor/mesa-online.ts";
 import { normalizarPartida } from "@eltruco/motor/partida-jugador.ts";
@@ -9,6 +9,7 @@ import type { DecisionBotV1 } from "./replay-chico.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { ErrorPeticion } from "./http.ts";
 import { decisionTercetos, guardarDecisionesReplayDB } from "./replay-db.ts";
+import { lancesParaPresentar, vistaParaPresentar } from "./tablero-espectador.ts";
 import type { Registro } from "./turnos.ts";
 
 import type { TipoLance } from "@eltruco/motor/reglas-tercetos.ts";
@@ -80,6 +81,6 @@ export function proyectarTercetos(estado: EstadoOnline, numero: number, version:
   const puntos = marcadorOnline(estado);
   const ganadorPartida = puntos[0] >= estado.meta ? 0 : puntos[1] >= estado.meta ? 1 : null;
   if (!estado.lance || !estado.historialLances) throw new RangeError("Se necesita una mesa de tercetos.");
-  return normalizarPartida({ formato: "triples", version, manoNumero: numero, meta: estado.meta, puntos, ganadorPartida,
-    lance: estado.lance, historialLances: historialPublico(estado.historialLances), vista: vistaTercetos(estado, asiento) });
+  return normalizarPartida({ accionesPublicas: true, formato: "triples", version, manoNumero: numero, meta: estado.meta, puntos, ganadorPartida,
+    lance: estado.lance, historialLances: lancesParaPresentar(estado), vista: vistaParaPresentar(estado, vistaTercetos(estado, asiento)) });
 }

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Pool, PoolClient } from "pg";
-import { normalizarPartida, type PartidaJugador } from "@eltruco/motor/partida-jugador.ts";
+import { historialDeRecibo, normalizarPartida, type PartidaJugador } from "@eltruco/motor/partida-jugador.ts";
 import type { Asiento } from "@eltruco/motor/reparto.ts";
 import {
   iniciarOnline, marcadorOnline, repartirOnline, versionReglasOnline, vistaOnline,
@@ -8,11 +8,13 @@ import {
 import { crearIndicacionPie, pieQueResponde, textoFrasePie, versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { confirmarJugadaPieDB, continuarAlPie, destinosAtendidos, guardarPalabraPie, pieEsperado, programarBotPie, vistaPiePrivada } from "./partidas-pie.ts";
 import { aDecidir } from "@eltruco/motor/cantos-online.ts";
+import { turnosParaPresentar } from "@eltruco/motor/historial-publico.ts";
+import { indicacionesParaPresentar, vistaParaPresentar } from "./tablero-espectador.ts";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, leerJson, responderJson } from "./http.ts";
 import { exigirSinSalida, formatoMesa, leerMesa, textoDeSalida, verificarPerfil, type FormatoMesa, type VistaMesa } from "./mesas.ts";
-import { confirmar, guardarAcciones, jugarComputadoras, leerAccion, prepararTurno, restaurar, turnosDeEquipo,
+import { confirmar, guardarAcciones, jugarComputadoras, leerAccion, prepararTurno, restaurar,
   type Confirmada, type ManoPublicable } from "./turnos.ts";
 import {
   confirmarTurnoTercetosDB, proyectarTercetos, registrarPendienteTercetos,
@@ -76,7 +78,7 @@ function ganador(puntos: Tanteador, meta: number) {
 }
 
 function vista(mano: ManoPublicable, formato: FormatoMesa, numero: number, version: number, asiento: Asiento, esperan: readonly number[]) {
-  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: mano.indicaciones,
+  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: indicacionesParaPresentar(mano.estado, mano.indicaciones),
     pie: vistaPiePrivada(mano, asiento, esperan) };
   // Mientras el pie de la computadora responde el envido, el compañero humano no tiene respuesta que elegir.
   const callar = <V extends { legales: readonly unknown[] }>(v: V): V => pie?.pie?.responde === undefined ? v : { ...v, legales: [] };
@@ -87,9 +89,9 @@ function vista(mano: ManoPublicable, formato: FormatoMesa, numero: number, versi
   const puntos = marcadorOnline(mano.estado);
   const { meta } = mano.estado;
   const versionSenas = signalVersionFor(formato);
-  return normalizarPartida({ version, formato, manoNumero: numero, puntos, meta, ganadorPartida: ganador(puntos, meta),
-    ...pie, ...(!pie && versionSenas && {versionSenas, turnos: turnosDeEquipo(mano.turnos, asiento)}),
-    vista: callar(vistaOnline(mano.estado, asiento)) });
+  return normalizarPartida({ accionesPublicas: true, version, formato, manoNumero: numero, puntos, meta, ganadorPartida: ganador(puntos, meta),
+    ...pie, ...(!pie && versionSenas && {versionSenas, turnos: turnosParaPresentar(mano.turnos, asiento, mano.estado.mano.reparto.respondenSinFlor)}),
+    vista: callar(vistaParaPresentar(mano.estado, vistaOnline(mano.estado, asiento))) });
 }
 
 type CierreAbandono = NonNullable<PartidaJugador["cierreAbandono"]>;
@@ -336,7 +338,7 @@ export function crearPartidas(pool: Pool, web: URL, alCambiar: (mesaId: string) 
         if (!previo.coincide) throw new ErrorPeticion(409, "El identificador corresponde a otro comando.");
         // Un recibo anterior a la privacidad de equipo puede contener señas rivales.
         const respuesta = previo.respuesta;
-        const partida = respuesta.turnos ? { ...respuesta, turnos: turnosDeEquipo(respuesta.turnos, asiento) } : respuesta;
+        const partida = historialDeRecibo(respuesta, asiento);
         return { cambio: false, partida };
       }
     }

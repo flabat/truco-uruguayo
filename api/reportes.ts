@@ -3,10 +3,10 @@ import type { Pool, PoolClient } from "pg";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, leerCuerpo } from "./http.ts";
-import { prepararReporte, type CursorReporte } from "./reporte-contexto.ts";
+import { posicionDeReporte, prepararReporte, type CursorReporte } from "./reporte-contexto.ts";
 
 export const rutaReporte = /^\/api\/mesas\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/reportes$/i;
-const campos = new Set(["mano", "posicion", "vuelta", "puntos", "fase", "cliente", "voz", "duelo", "indicaciones"]);
+const campos = new Set(["mano", "posicion", "vuelta", "puntos", "fase", "cliente", "voz", "duelo", "indicaciones", "coordenadas"]);
 const maxEntero = 2_147_483_647;
 
 function numero(texto: string | null, minimo: number, maximo: number) {
@@ -29,6 +29,8 @@ async function leerCursor(req: IncomingMessage): Promise<CursorReporte> {
       throw new ErrorPeticion(400, "El formulario de reporte es inválido.");
     }
   }
+  const coordenadas = datos.get("coordenadas");
+  if (coordenadas !== null && coordenadas !== "publicas-v1") throw new ErrorPeticion(400, "Las coordenadas del reporte son inválidas.");
   const puntos = datos.get("puntos") ?? "";
   const fase = datos.get("fase");
   const cliente = datos.get("cliente") ?? "";
@@ -41,7 +43,7 @@ async function leerCursor(req: IncomingMessage): Promise<CursorReporte> {
     mano: numero(datos.get("mano"), 1, maxEntero),
     posicion: numero(datos.get("posicion"), 0, maxEntero),
     vuelta: numero(datos.get("vuelta"), 1, 3),
-    puntos, fase, cliente,
+    puntos, fase, cliente, ...(coordenadas && { coordenadas }),
     indicaciones: datos.has("indicaciones") ? numero(datos.get("indicaciones"), 0, 12) : undefined,
     voz: datos.get("voz") ? numero(datos.get("voz"), 0, 6) : undefined,
     duelo: datos.get("duelo") ? numero(datos.get("duelo"), 1, 3) : undefined,
@@ -56,7 +58,9 @@ async function guardar(db: PoolClient, web: URL, jugador: string, mesa: string, 
   );
   if (!propio) throw new ErrorPeticion(404, "No se encontró tu mesa.");
 
-  const { mano, posicion, vuelta, puntos, fase, cliente, voz, duelo, indicaciones } = cursor;
+  const posicion = await posicionDeReporte(db, mesa, cursor);
+  if (posicion === null) throw new ErrorPeticion(409, "No se encontró esa posición de la mano.");
+  const { mano, vuelta, puntos, fase, cliente, voz, duelo, indicaciones } = cursor;
   // Reintentos simultáneos del mismo formulario reciben la misma referencia, aun sin eventos históricos.
   const { rows: [reporte] } = await db.query(`
     INSERT INTO juego.reportes (mesa, mano, posicion, asiento, vuelta, puntos, fase, cliente, voz, duelo, indicaciones)
@@ -64,7 +68,7 @@ async function guardar(db: PoolClient, web: URL, jugador: string, mesa: string, 
       ON CONFLICT ON CONSTRAINT reportes_pantalla DO UPDATE SET id = reportes.id
       RETURNING id
   `, [mesa, mano, posicion, propio.asiento, vuelta, puntos, fase, cliente, voz, duelo, indicaciones]);
-  const contexto = reporte && await prepararReporte(db, mesa, propio.asiento, cursor, web, reporte.id);
+  const contexto = reporte && await prepararReporte(db, mesa, propio.asiento, cursor, web, reporte.id, posicion);
   if (!contexto) throw new ErrorPeticion(409, "No se encontró esa posición de la mano.");
   if (contexto.secuencia !== null) {
     await db.query("UPDATE juego.reportes SET secuencia = $1 WHERE id = $2 AND secuencia IS NULL", [contexto.secuencia, reporte.id]);

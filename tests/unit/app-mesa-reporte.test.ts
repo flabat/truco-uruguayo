@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PartidaTercetos } from "@eltruco/cliente/cliente.ts";
+import { normalizarPartida } from "@eltruco/motor/partida-jugador.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { camposDelReporte, enlaceDeReporte } from "../../app/src/mesa/reporte-campos.ts";
 import { partidaDe, vistaDe } from "./fixtures/app-mesa.ts";
@@ -57,4 +58,16 @@ test("la app solo abre el enlace del reporte si es de GitHub y la respuesta no s
   assert.equal(enlaceDeReporte({ enlace: "http://github.com/x" }, false), null);
   assert.equal(enlaceDeReporte({}, false), null);
   assert.equal(enlaceDeReporte(null, false), null);
+});
+
+test("las coordenadas públicas se identifican y la app conserva las originales ante un servidor anterior", () => {
+  const primera = acciones[0], carta = acciones[2];
+  const anterior = partidaDe(vistaDe(2, 0, { acciones: [primera, { tipo: "paso-flor", asiento: 1 }, carta] }));
+  const antigua = normalizarPartida(anterior);
+  assert.deepEqual(antigua.vista.acciones, [primera, carta]);
+  assert.equal(camposDelReporte(antigua, 1, false).posicion, "3");
+  assert.equal(camposDelReporte(antigua, 1, false).coordenadas, undefined);
+  const nueva = { ...anterior, accionesPublicas: true as const, vista: { ...anterior.vista, acciones: [primera, carta] } };
+  assert.equal(camposDelReporte(nueva, 1, false).posicion, "2");
+  assert.equal(camposDelReporte(nueva, 1, false).coordenadas, "publicas-v1");
 });

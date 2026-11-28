@@ -21,7 +21,7 @@ export function FinDeMano({ fin, rect, limiteInferior, alPresionar, deshabilitad
   rect: Rect;
   /** Con flor, el cierre también puede ocupar la mano hasta la tira inferior. */
   limiteInferior: number;
-  alPresionar: () => void;
+  alPresionar?: () => void;
   deshabilitado?: boolean;
   /** Se lee al montar; null aparece de una. */
   aparicion?: { demora: number; duracion: number } | null;
@@ -80,11 +80,13 @@ export function FinDeMano({ fin, rect, limiteInferior, alPresionar, deshabilitad
         </ScrollView>
         {festejo}
       </View>
-      <Pressable accessibilityRole="button" onPress={alPresionar} disabled={apagado}
-        accessibilityState={{ disabled: apagado }}
-        style={({ pressed }) => [estilos.boton, (pressed || deshabilitado) && estilos.apretado]}>
-        <Text style={estilos.textoBoton}>{fin.boton}</Text>
-      </Pressable>
+      {fin.boton && alPresionar ? (
+        <Pressable accessibilityRole="button" onPress={alPresionar} disabled={apagado}
+          accessibilityState={{ disabled: apagado }}
+          style={({ pressed }) => [estilos.boton, (pressed || deshabilitado) && estilos.apretado]}>
+          <Text style={estilos.textoBoton}>{fin.boton}</Text>
+        </Pressable>
+      ) : null}
     </Animated.View>
   );
 }

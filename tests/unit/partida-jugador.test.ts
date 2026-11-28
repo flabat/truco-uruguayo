@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { proyectarTercetos } from "../../api/partidas-tercetos.ts";
 import { aplicarOnline, iniciarOnline, marcadorOnline, vistaOnline, type AccionOnline, type EstadoOnline } from "@eltruco/motor/mesa-online.ts";
-import { normalizarPartida } from "@eltruco/motor/partida-jugador.ts";
+import { turnosHasta, turnosParaPresentar } from "@eltruco/motor/historial-publico.ts";
+import { historialDeRecibo, normalizarPartida } from "@eltruco/motor/partida-jugador.ts";
 import { esRepartoOnline } from "@eltruco/motor/reparto.ts";
 import { dueloMazo } from "../fixtures/duelo-mazo.ts";
 import pico from "../fixtures/pico-tercetos-v2.json" with { type: "json" };
@@ -73,4 +74,32 @@ test("el contexto del pico y su cierre anticipado se recuperan con la vista auto
     comprobar();
   }
   assert.ok(estado.resultado);
+});
+
+test("una consulta de flor antigua no cambia la secuencia pública ni el lugar de las señas privadas", () => {
+  const acciones = [
+    { tipo: "envido", asiento: 0 }, { tipo: "paso-flor", asiento: 2 }, { tipo: "quiero", asiento: 1 },
+  ] as const;
+  const turnos = acciones.map((action, i) => ({ action, awards: [], ...(i > 0 && { signal: "cejas" as const }) }));
+  const crear = (asiento: 0 | 1) => ({ ...marcador, formato: "pairs-private-senas" as const, turnos,
+    vista: { ...vistaOnline(iniciarOnline(dueloMazo.reparto), asiento), acciones } });
+  const anterior = crear(0);
+  const companero = normalizarPartida(anterior);
+  const rival = normalizarPartida(crear(1));
+  assert.deepEqual(companero.vista.acciones, [acciones[0], acciones[2]]);
+  assert.deepEqual(rival.vista.acciones, companero.vista.acciones);
+  assert.deepEqual(rival.turnos, [turnos[0], turnos[2]]);
+  assert.deepEqual(turnosHasta(companero.turnos!, 1), [turnos[0], { ...turnos[1], trasAcciones: 1 }]);
+  assert.deepEqual(turnosHasta(rival.turnos!, 1), [turnos[0]]);
+  assert.equal(companero.turnos?.at(-1)?.signal, undefined);
+  assert.deepEqual(historialDeRecibo(anterior, 1).vista?.acciones, rival.vista.acciones);
+
+  const actual = { ...anterior, accionesPublicas: true as const };
+  assert.deepEqual(normalizarPartida(actual).vista.acciones, acciones, "el servidor actual certificó Yo no canto");
+  const guardado = { ...actual, turnos: turnosParaPresentar(turnos, 2, [2]) };
+  const recuperado = historialDeRecibo(guardado, 1);
+  assert.ok("turnos" in recuperado);
+  assert.equal(recuperado.turnos?.length, 3);
+  assert.equal(recuperado.turnos?.[1].signal, undefined);
+  assert.ok(!("lance" in recuperado) && !("contexto" in recuperado), "un recibo conserva su formato histórico");
 });

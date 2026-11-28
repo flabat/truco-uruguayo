@@ -42,7 +42,8 @@ test("la declaración de tantos va por la voz y no vibra", () => {
 test("la frase del pie para mí vibra liviano y habla con la voz de quien la dice", () => {
   assert.deepEqual(efectosDe({ tipo: "frase", emisor: 2, destinatario: 0, pie: "veni", texto: "Ana: vení", paraMi: true }),
     { vibracion: "liviano", voz: { asiento: 2, frase: { tipo: "pie", frase: "veni" } } });
-  assert.deepEqual(efectosDe({ tipo: "frase", emisor: 2, destinatario: 1, pie: "veni", texto: "Vení", paraMi: false }), {});
+  assert.deepEqual(efectosDe({ tipo: "frase", emisor: 2, destinatario: 1, pie: "veni", texto: "Vení", paraMi: false }),
+    { voz: { asiento: 2, frase: { tipo: "pie", frase: "veni" } } });
 });
 
 test("la vuelta vibra liviano solo si es nuestra", () => {
@@ -56,9 +57,10 @@ test("el cobro suena ficha y vibra éxito solo si es nuestro", () => {
   assert.deepEqual(efectosDe({ tipo: "cobro", equipo: 1, tantos: 2, nuestro: false }), { efecto: { nombre: "ficha" } });
 });
 
-test("el chico festeja solo si es nuestro", () => {
+test("el chico presenciado festeja al ganador y al espectador", () => {
   assert.deepEqual(efectosDe({ tipo: "chico", nuestro: true }), { vibracion: "exito", efecto: { nombre: "festejo" } });
   assert.deepEqual(efectosDe({ tipo: "chico", nuestro: false }), {});
+  assert.deepEqual(efectosDe({ tipo: "chico", nuestro: false, espectador: true }), { efecto: { nombre: "festejo" } });
 });
 
 test("un espectador nunca recibe vibración de aviso ni de éxito", () => {

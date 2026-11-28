@@ -1,11 +1,12 @@
 import { canto } from "@eltruco/cliente/cantos.ts";
 import type { Mesa, Partida, PartidaTercetos, Tipo } from "@eltruco/cliente/cliente.ts";
 import type { ResumenMesa } from "@eltruco/cliente/salon.ts";
-import { entreCartas, vueltaCompleta, type Paso, type PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
+import type { PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
+import { pasosDeLance, puntosDelCorte, type CorteDeLance } from "@eltruco/cliente/pasos-de-lance.ts";
 import { motivoDelCobro } from "@eltruco/cliente/cobros.ts";
 import { descripcionDeIndicacion, descripcionDeJugada, nombrar, tantos, vozDeIndicacion } from "@eltruco/cliente/textos.ts";
-import { estadoDelTurno, palabraDeTercetos, tanteador, tituloDeRespuesta } from "@eltruco/cliente/turno.ts";
-import { pausaDeVoz, vocesEnAccion, vocesEnReposo, type Voz } from "@eltruco/cliente/voces.ts";
+import { estadoDelTurno, explicacionDelCierre, motivoDelCierre, palabraDeTercetos, tanteador, tituloDeRespuesta } from "@eltruco/cliente/turno.ts";
+import { vocesEnReposo, type Voz } from "@eltruco/cliente/voces.ts";
 import { vueltaEnMesa } from "@eltruco/cliente/vuelta-en-mesa.ts";
 import type { EntradaMesa } from "@eltruco/mesa-geometria";
 import type { CardId } from "@eltruco/motor/cartas.ts";
@@ -40,7 +41,7 @@ export interface FinDeMano {
   cobros: { equipo: string; texto: string }[];
   pruebas: { asiento: number; motivo: PruebaDeTantos["motivo"]; nombre: string; titulo: string; cartas: CardId[] }[];
   tituloCobros: "Tantos de esta mano" | "Tantos de este reparto";
-  boton: "Repartir otra mano" | "Crear otra mesa";
+  boton?: "Repartir otra mano" | "Crear otra mesa";
 }
 
 export interface MesaVisible {
@@ -137,7 +138,7 @@ function estadoDeCanto(mesa: Mesa, v: Pick<VistaOnline, "pendiente" | "legales">
   return { titulo, indicacion: aviso + "." };
 }
 
-function textoDeCobros(resumen: ResumenTantos, equipo: number, v: VistaOnline, nombre: Nombre) {
+function textoDeCobros(resumen: ResumenTantos, equipo: number, v: Pick<VistaOnline, "acciones" | "resultado">, nombre: Nombre) {
   const total = resumen.totales[equipo];
   const detalle = resumen.cobros.filter(c => c.equipo === equipo).map(c => {
     const ganador = c.tantoGanador != null ? ` (${c.asiento != null ? nombre(c.asiento) + " con " : ""}${c.tantoGanador})` : "";
@@ -167,7 +168,7 @@ function resumenDe(v: Pick<VistaOnline, "resumenTantos" | "cobros">): ResumenTan
   return { totales, cobros: v.cobros };
 }
 
-export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; presentando: boolean }): MesaVisible {
+export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; presentando: boolean; cierrePresentado?: true }): MesaVisible {
   const v = partida.vista;
   const yo = mesa.miAsiento;
   const propio = mesa.asientos[yo].equipo;
@@ -226,7 +227,8 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
 
   let fin: FinDeMano | null = null;
   // La tarjeta aparece cuando termina de mostrarse la última carta.
-  if (resultado && !p.presentando) {
+  const mostrarCierre = !p.presentando || p.cierrePresentado;
+  if (resultado && mostrarCierre) {
     const cierre = estadoDelTurno(mesa, partida, v);
     const resumen = resumenDe(v);
     fin = {
@@ -235,16 +237,16 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
       cobros: [propio, 1 - propio].map(e => ({ equipo: equipo(e), texto: textoDeCobros(resumen, e, v, nombre) })),
       pruebas: (v.pruebasDeTantos ?? []).map(pr => pruebaVisible(pr, v, nombre)),
       tituloCobros: "Tantos de esta mano",
-      boton: fase === "chico-terminado" ? "Crear otra mesa" : "Repartir otra mano",
+      ...(!p.presentando && { boton: fase === "chico-terminado" ? "Crear otra mesa" : "Repartir otra mano" }),
     };
   }
   // Si la partida se cerró porque alguien salió, el fin lo dice aunque la mano haya quedado a medias.
   const salida = partida.cierreAbandono;
-  if (salida && !p.presentando) {
+  if (salida && mostrarCierre) {
     const titulo = partida.ganadorPartida === propio ? "Ganaste la partida" : "Ganó el rival";
     const motivo = textoCierreAbandono(salida.nombre, salida.motivo);
     estado = { titulo, indicacion: motivo };
-    fin = { cobros: [], pruebas: [], tituloCobros: "Tantos de esta mano", ...fin, titulo, motivo, boton: "Crear otra mesa" };
+    fin = { cobros: [], pruebas: [], tituloCobros: "Tantos de esta mano", ...fin, titulo, motivo, ...(!p.presentando && { boton: "Crear otra mesa" }) };
   }
 
   const datos = tanteador(partida.meta, partida.puntos, propio, equipo);
@@ -270,12 +272,11 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
     lance: null,
     etiquetaLance: null,
     vuelta: numeroVuelta,
-    voces: p.voz ? [p.voz] : vocesEnReposo(v),
+    voces: vocesDelPaso(v, partida.indicaciones, p.voz, nombre),
     fin,
   };
 }
 
-const motivoDelCierre = { vueltas: "las vueltas", rechazo: "el rechazo", envido: "el envido", flor: "la flor", mazo: "el retiro al mazo" };
 const nombreDelLance = (lance: LanceTercetos) => lance.tipo === "redondilla" ? "Redondilla" : `Duelo ${lance.duelo} de 3`;
 const esElLance = (a: LanceTercetos, b: LanceTercetos) => a.tipo === b.tipo && a.duelo === b.duelo;
 
@@ -312,6 +313,7 @@ function lanceComoPartida(partida: PartidaTercetos, cartasEnEspera: readonly Car
   return {
     ...resto,
     pie: lance.tipo === "pico-a-pico" ? undefined : partida.pie,
+    indicaciones: lance.tipo === "pico-a-pico" ? undefined : partida.indicaciones,
     lance: { tipo: "simple", duelo: null, activos: lance.activos },
     // Invariante: fuera de «jugando» la vista no trae `tantosPropios` y `legales` está vacío. La mesa
     // común no lee `tantosPropios` y `datosDeHojas` se guarda de su ausencia; sin legales no se juega.
@@ -321,7 +323,7 @@ function lanceComoPartida(partida: PartidaTercetos, cartasEnEspera: readonly Car
 
 /** La mesa de tercetos: la de parejas con círculos, el lance y el estado de cada puesto en el pico a pico. */
 export function mesaDeTercetos(mesa: Mesa, partida: PartidaTercetos,
-    p: { voz?: Voz; presentando: boolean; cartasEnEspera?: readonly CardId[] }): MesaVisible {
+    p: { voz?: Voz; presentando: boolean; cierrePresentado?: true; cartasEnEspera?: readonly CardId[] }): MesaVisible {
   const base = mesaDeJugador(mesa, lanceComoPartida(partida, p.cartasEnEspera), p);
   const v = partida.vista;
   const { lance, historialLances } = partida;
@@ -530,27 +532,44 @@ export function datosDeTercetos(mesa: Mesa, partida: PartidaTercetos, visible: M
 export interface MesaObservada extends ResumenMesa {
   asientos: { asiento: number; equipo: number; tipo: "humano" | "computadora"; nombre: string }[];
   estado: "en-juego" | "terminada" | "interrumpida";
+  cierreChico?: { ganador: 0 | 1; salida?: { asiento: number; motivo: "abandonada" | "desconectada" } };
   vozDisponible?: boolean;
   versionReglas?: number;
   politica?: string;
   edicionModelo?: { nombre: string; publicado?: string };
-  tablero: ReturnType<typeof tableroEspectador>;
+  tablero: Omit<ReturnType<typeof tableroEspectador>, "resumenTantos"> & { resumenTantos?: ResumenTantos };
 }
 
 const tituloObservada = { "en-juego": "La mano en juego", terminada: "Partida terminada", interrumpida: "Partida interrumpida" };
 
 /** La frase del pie que sigue en el aire: la dicha antes de la próxima acción. */
-function fraseEnElAire(m: MesaObservada) {
-  const ultima = m.tablero.indicaciones?.at(-1);
-  return ultima?.indiceAccion === m.tablero.acciones.length ? ultima : undefined;
+function fraseEnElAire(indicaciones: readonly IndicacionPie[] | undefined, acciones: number) {
+  const ultima = indicaciones?.at(-1);
+  return ultima?.indiceAccion === acciones ? ultima : undefined;
+}
+
+function vocesDelPaso(vista: Parameters<typeof vocesEnReposo>[0], indicaciones: readonly IndicacionPie[] | undefined,
+    voz: Voz | undefined, nombre: Nombre): Voz[] {
+  const frase = fraseEnElAire(indicaciones, vista.acciones.length);
+  if (frase) return [{ asiento: frase.emisor, texto: vozDeIndicacion(frase, nombre), indice: 0 }];
+  return voz ? [voz] : vocesEnReposo(vista);
+}
+
+/** En respuestas anteriores al cierre explícito, sólo la meta demuestra quién ganó el chico. */
+export function ganadorDelChicoObservado(m: MesaObservada): 0 | 1 | null {
+  if (m.estado !== "terminada") return null;
+  return m.cierreChico?.ganador ?? (m.puntos[0] >= m.meta ? 0 : m.puntos[1] >= m.meta ? 1 : null);
 }
 
 /** Como `resumenDeLaMano` del visor web. */
 function resumenDeLaMano(m: MesaObservada, nombre: Nombre) {
   if (m.estado === "interrumpida") return "La exhibición terminó sin ganador.";
-  if (m.estado === "terminada") return "Ganó el equipo " + (m.puntos[0] > m.puntos[1] ? 1 : 2) + ".";
+  if (m.estado === "terminada") {
+    const ganador = ganadorDelChicoObservado(m);
+    return ganador === null ? "Terminó la partida." : "Ganó el equipo " + (ganador + 1) + ".";
+  }
   if (m.tablero.resultado) return "El equipo " + (m.tablero.resultado.equipo + 1) + " ganó la mano.";
-  const frase = fraseEnElAire(m);
+  const frase = fraseEnElAire(m.tablero.indicaciones, m.tablero.acciones.length);
   if (frase) return descripcionDeIndicacion(frase, nombre);
   const { acciones } = m.tablero;
   return acciones.length ? descripcionDeJugada(acciones, acciones.length - 1, nombre) : "Se repartieron las cartas.";
@@ -560,7 +579,7 @@ function resumenDeLaMano(m: MesaObservada, nombre: Nombre) {
  * La mesa del espectador: la de un jugador sin mano propia, vista desde el asiento 0. Los equipos
  * se nombran por sus jugadores. La frase del pie es pública; los gestos nunca llegan al tablero.
  */
-export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz } = {}): MesaVisible {
+export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?: boolean; cierrePresentado?: true } = {}): MesaVisible {
   const t = m.tablero;
   const nombre: Nombre = a => m.asientos[a]?.nombre ?? "";
   const { cerrada, vuelta, numeroVuelta } = vueltaEnMesa(t, m.asientos.length, nombre);
@@ -588,7 +607,21 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz } = {}): MesaV
     };
   });
   const pareja = (e: number) => m.asientos.filter(a => a.equipo === e).map(a => a.nombre).join(" y ");
-  const frase = fraseEnElAire(m);
+  let fin: FinDeMano | null = null;
+  if ((!p.presentando || p.cierrePresentado) && m.estado !== "interrumpida" && (m.estado === "terminada" || t.resultado)) {
+    const ganadorChico = ganadorDelChicoObservado(m);
+    const salida = m.cierreChico?.salida;
+    const resumen = resumenDe(t);
+    fin = {
+      titulo: m.estado !== "terminada" ? resumenDeLaMano(m, nombre)
+        : ganadorChico === null ? "Partida terminada" : `El equipo ${ganadorChico + 1} ganó el chico.`,
+      motivo: salida ? textoCierreAbandono(nombre(salida.asiento), salida.motivo)
+        : t.resultado ? explicacionDelCierre(t.resultado, t.acciones, m.asientos) : "",
+      cobros: [0, 1].map(e => ({ equipo: "Equipo " + (e + 1), texto: textoDeCobros(resumen, e, t, nombre) })),
+      tituloCobros: "Tantos de esta mano",
+      pruebas: [],
+    };
+  }
   return {
     modalidad: m.modo,
     propio: null,
@@ -611,10 +644,8 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz } = {}): MesaV
     etiquetaLance: null,
     vuelta: numeroVuelta,
     // La frase del pie en el aire, la voz del paso que se presenta o la última en reposo.
-    voces: frase
-      ? [{ asiento: frase.emisor, texto: vozDeIndicacion(frase, nombre), indice: 0 }]
-      : p.voz ? [p.voz] : vocesEnReposo(t as Parameters<typeof vocesEnReposo>[0]),
-    fin: null,
+    voces: vocesDelPaso(t, t.indicaciones, p.voz, nombre),
+    fin,
   };
 }
 
@@ -630,66 +661,33 @@ export function versionarObservada(mesa: MesaObservada): ObservadaVersionada {
   return { version: mesa.tablero.acciones.length, manoNumero: mesa.manoNumero, indicaciones: mesa.tablero.indicaciones, mesa };
 }
 
-type Tablero = MesaObservada["tablero"];
-
-/**
- * Los pasos del espectador: las cartas nuevas de la misma mano, una por paso, y la voz de cada
- * canto nuevo, como las presenta la mesa del jugador. Al cambiar de mano o al entrar, la mesa
- * aparece al día.
- */
+/** Mirar conserva sólo el tablero público al proyectar un prefijo de la secuencia compartida. */
 export const pasosDelEspectador: PasosNuevos<ObservadaVersionada | undefined> = (anterior, actual, _presencio, pendientes = []) => {
-  if (!actual || !anterior || anterior.manoNumero !== actual.manoNumero) return [];
-  const previo = anterior.mesa.tablero;
-  const t = actual.mesa.tablero;
-  if (t.acciones.length <= previo.acciones.length) return pendientes;
-  const vueltas = [...t.vueltas, ...(t.vueltaActual ? [t.vueltaActual] : [])];
-  const enPaso = (tablero: Tablero): ObservadaVersionada => ({
-    ...actual,
-    indicaciones: tablero.indicaciones,
-    mesa: { ...actual.mesa, estado: "en-juego", puntos: anterior.mesa.puntos, tablero },
-  });
-  const pasos: Paso<ObservadaVersionada | undefined>[] = [...pendientes];
-  let cartas = previo.acciones.filter(a => a.tipo === "carta").length;
-  for (let i = previo.acciones.length; i < t.acciones.length; i++) {
-    const esCarta = t.acciones[i].tipo === "carta";
-    if (esCarta) cartas++;
-    // La vuelta de la última carta en el paño y cuántas cartas de ella ya están.
-    let antes = 0;
-    let k = 0;
-    while (k < vueltas.length - 1 && antes + vueltas[k].jugadas.length < cartas) antes += vueltas[k++].jugadas.length;
-    const enLaVuelta = cartas - antes;
-    const completa = k < t.vueltas.length && enLaVuelta === t.vueltas[k].jugadas.length;
-    const acciones = t.acciones.slice(0, i + 1);
-    const parcial: Tablero = {
-      ...t,
-      ...(t.indicaciones && { indicaciones: t.indicaciones.filter(d => d.indiceAccion <= i) }),
-      acciones,
-      vueltas: t.vueltas.slice(0, completa ? k + 1 : k),
-      vueltaActual: completa
-        ? { salida: vueltas[k + 1]?.salida ?? t.vueltas[k].salida, jugadas: [] }
-        : { salida: vueltas[k].salida, jugadas: vueltas[k].jugadas.slice(0, enLaVuelta) },
-      turnoDeCartas: null,
-      valorTruco: 1 + acciones.filter(a => ["truco", "retruco", "vale-cuatro"].includes(a.tipo)).length,
-      cobros: previo.cobros,
-      comparacionFlor: previo.comparacionFlor,
-      resultado: null,
+  if (!anterior || !actual || anterior.mesa.id !== actual.mesa.id || actual.mesa.estado === "interrumpida") return [];
+  const misma = anterior.manoNumero === actual.manoNumero;
+  const previo = misma ? anterior.mesa.tablero : undefined;
+  const reparto = Boolean(anterior.mesa.tablero.resultado && actual.manoNumero === anterior.manoNumero + 1);
+  if (!misma && !reparto) return [];
+  const mesa = actual.mesa;
+  const t = mesa.tablero;
+  const inicio: [number, number] = [...anterior.mesa.puntos];
+  for (const c of previo?.cobros ?? []) inicio[c.equipo] -= c.tantos;
+  const proyectar = (c: CorteDeLance): ObservadaVersionada => {
+    const tablero = {
+      ...t, acciones: t.acciones.slice(0, c.acciones.length), vueltas: [...c.vueltas], vueltaActual: c.vueltaActual,
+      indicaciones: t.indicaciones?.slice(0, c.indicaciones?.length ?? 0),
+      cobros: t.cobros.filter(cobro => c.cobros.some(p => p.motivo === cobro.motivo && p.equipo === cobro.equipo && p.tantos === cobro.tantos)),
+      comparacionFlor: c.cobros.some(p => p.motivo === "flor") ? t.comparacionFlor : undefined,
+      indiceCobroLateral: c.indiceCobroLateral,
+      resumenTantos: undefined,
+      resultado: null, turnoDeCartas: null, valorTruco: c.valorTruco,
     };
-    const ultima = i + 1 === t.acciones.length;
-    if (!esCarta) {
-      // El espectador no canta: suenan todas las voces.
-      const voces = vocesEnAccion(t as Parameters<typeof vocesEnAccion>[0], i);
-      const alDia = ultima && !t.resultado && voces.length === 1;
-      for (const voz of voces) pasos.push({ partida: alDia ? actual : enPaso(parcial), voz, espera: pausaDeVoz });
-      continue;
-    }
-    const antesDelResultado = completa ? enPaso({
-      ...parcial,
-      vueltas: t.vueltas.slice(0, k),
-      vueltaActual: { salida: t.vueltas[k].salida, jugadas: t.vueltas[k].jugadas },
-    }) : undefined;
-    pasos.push({ partida: ultima ? actual : enPaso(parcial), antesDelResultado, espera: completa ? vueltaCompleta : entreCartas });
-  }
-  return pasos;
+    return versionarObservada({ ...mesa, tablero, estado: "en-juego", cierreChico: undefined, puntos: puntosDelCorte(inicio, c.cobros, mesa.meta) });
+  };
+  return pasosDeLance(previo, t, {
+    cantidad: mesa.asientos.length, miAsiento: null, proyectar, final: actual, enVivo: true, reparto,
+    cierraChico: mesa.estado === "terminada" && anterior.mesa.estado !== "terminada",
+  }, pendientes);
 };
 
 /** Lo que el visor recuerda de sus lecturas para saber si hubo un corte. */
@@ -723,12 +721,8 @@ export function datosDelEspectador(m: MesaObservada, visible: MesaVisible): Dato
     historial: historialDeMano(t as Pick<VistaOnline, "acciones" | "cobros">, t.indicaciones, nombre),
     vueltas: filasDeVueltas(t.vueltas, equipo, nombre),
     cuenta: null,
-    cobrados: {
-      titulo: "Tantos cobrados",
-      filas: t.cobros.map(c => ({
-        equipo: equipo(c.equipo) + " · " + tantos(c.tantos),
-        texto: "por " + c.motivo + (c.asiento != null && c.tantoGanador != null ? ` (${nombre(c.asiento)} con ${c.tantoGanador})` : ""),
-      })),
-    },
+    cobrados: visible.fin
+      ? { titulo: visible.fin.tituloCobros, filas: visible.fin.cobros }
+      : { titulo: "Tantos cobrados", filas: filasDeCobros(t.resumenTantos?.cobros ?? t.cobros, t.acciones, t.resultado, equipo, nombre) },
   };
 }

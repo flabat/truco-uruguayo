@@ -1,21 +1,26 @@
 import type { Partida, PartidaTercetos } from "@eltruco/cliente/cliente.ts";
 import { canto } from "@eltruco/cliente/cantos.ts";
+import { continuaLance } from "@eltruco/cliente/pasos-de-lance.ts";
 import { entreCartas, vueltaCompleta, type Paso, type PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
 import { vozDeIndicacion, type Nombre } from "@eltruco/cliente/textos.ts";
 import { vocesEnAccion, type Voz } from "@eltruco/cliente/voces.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import { textoDeIndicacion, type FrasePie } from "@eltruco/motor/senas-pie.ts";
-import type { ObservadaVersionada } from "./modelo.ts";
+import { ganadorDelChicoObservado, type ObservadaVersionada } from "./modelo.ts";
 import { duracionDelReparto } from "./movimiento.ts";
 
 export const entreCartasLiviano = 250;
 export const vueltaCompletaLiviana = 1200;
 
-export type Versionada = { version: number; manoNumero: number; indicaciones?: readonly unknown[] } | undefined;
+type Versionada = EntradaDeMesa | undefined;
 
 export interface Cola<T> {
   recibida: T;
   reconexion: number;
+  /** Cambia cuando la posición debe reemplazarse en silencio. */
+  base: number;
+  /** Identifica el paso activo aunque una lectura equivalente actualice sus datos. */
+  turno: number;
   pasos: Paso<T>[];
   /** El paso con `antesDelResultado` cuyo naipe ya está en el paño: muestra su `partida`. */
   cargado: Paso<T> | null;
@@ -23,7 +28,7 @@ export interface Cola<T> {
 
 export function colaInicial<T extends Versionada>(actual: T, presencio: boolean, reconexion: number,
     pasosNuevos: PasosNuevos<T>): Cola<T> {
-  return { recibida: actual, reconexion, pasos: pasosNuevos(undefined, actual, presencio), cargado: null };
+  return { recibida: actual, reconexion, base: 0, turno: 0, pasos: pasosNuevos(undefined, actual, presencio), cargado: null };
 }
 
 /**
@@ -33,10 +38,13 @@ export function colaInicial<T extends Versionada>(actual: T, presencio: boolean,
  */
 export function recibir<T extends Versionada>(c: Cola<T>, actual: T, presencio: boolean, reconexion: number,
     pasosNuevos: PasosNuevos<T>): Cola<T> {
-  if (reconexion !== c.reconexion) return { recibida: actual, reconexion, pasos: [], cargado: null };
-  if (actual?.version === c.recibida?.version && actual?.manoNumero === c.recibida?.manoNumero
-      && actual?.indicaciones?.length === c.recibida?.indicaciones?.length) {
-    if (actual === c.recibida) return c;
+  if (actual === c.recibida && reconexion === c.reconexion) return c;
+  const lectura = c.recibida && actual ? compararLecturas(c.recibida, actual) : undefined;
+  if (reconexion !== c.reconexion || (c.recibida && (!actual || lectura === "salto"))) {
+    return { recibida: actual, reconexion, base: c.base + 1, turno: c.turno + 1, pasos: [], cargado: null };
+  }
+  if (lectura === "anterior") return c;
+  if (actual && c.recibida && mismaPosicion(c.recibida, actual)) {
     let cargado = c.cargado;
     const pasos = c.pasos.map(p => {
       if (p.partida !== c.recibida) return p;
@@ -47,24 +55,25 @@ export function recibir<T extends Versionada>(c: Cola<T>, actual: T, presencio: 
     return { ...c, recibida: actual, pasos, cargado };
   }
   const pasos = pasosNuevos(c.recibida, actual, presencio, c.pasos);
-  return { recibida: actual, reconexion, pasos, cargado: pasos[0] === c.cargado ? c.cargado : null };
+  const turno = pasos[0] === c.pasos[0] ? c.turno : c.turno + 1;
+  return { recibida: actual, reconexion, base: c.base, turno, pasos, cargado: pasos[0] === c.cargado ? c.cargado : null };
 }
 
 export function avanzar<T>(c: Cola<T>): Cola<T> {
   const paso = c.pasos[0];
   if (!paso) return c;
   if (paso.antesDelResultado && c.cargado !== paso) return { ...c, cargado: paso };
-  return { ...c, pasos: c.pasos.slice(1), cargado: null };
+  return { ...c, turno: c.turno + 1, pasos: c.pasos.slice(1), cargado: null };
 }
 
-export function enPantalla<T>(c: Cola<T>): { partida: T; presentando: boolean; voz?: Voz } {
+export function enPantalla<T>(c: Cola<T>): { partida: T; presentando: boolean; cierrePresentado?: true; voz?: Voz } {
   const paso = c.pasos[0];
   const presentando = Boolean(paso && (paso.partida !== c.recibida || paso.antesDelResultado));
   const pantalla = paso?.antesDelResultado && paso !== c.cargado ? paso.antesDelResultado : paso?.partida;
-  return { partida: presentando && pantalla !== undefined ? pantalla : c.recibida, presentando, voz: paso?.voz };
+  return { partida: presentando && pantalla !== undefined ? pantalla : c.recibida, presentando, ...(paso?.cierre && { cierrePresentado: paso.cierre }), voz: paso?.voz };
 }
 
-export function duracion(paso: Paso<unknown>, liviano: boolean): number {
+export function duracion(paso: Pick<Paso<unknown>, "espera">, liviano: boolean): number {
   if (!liviano) return paso.espera;
   if (paso.espera === entreCartas) return entreCartasLiviano;
   if (paso.espera === vueltaCompleta) return vueltaCompletaLiviana;
@@ -78,7 +87,7 @@ export function esperaDelReparto(eventos: readonly Evento[], partida: EntradaDeM
 }
 
 /** Cuánto queda en pantalla `paso`: su espera más lo que falte del reparto que termina en `repartoHasta`. */
-export function esperaDelPaso(paso: Paso<unknown>, liviano: boolean, repartoHasta: number, ahora: number): number {
+export function esperaDelPaso(paso: Pick<Paso<unknown>, "espera">, liviano: boolean, repartoHasta: number, ahora: number): number {
   return duracion(paso, liviano) + Math.max(0, repartoHasta - ahora);
 }
 
@@ -89,7 +98,7 @@ export type Evento =
   | { tipo: "frase"; emisor: number; destinatario: number; pie: FrasePie; texto: string; paraMi: boolean }
   | { tipo: "vuelta"; ganador: number | null; nuestra: boolean }
   | { tipo: "cobro"; equipo: number; tantos: number; nuestro: boolean }
-  | { tipo: "chico"; nuestro: boolean };
+  | { tipo: "chico"; nuestro: boolean; espectador?: true };
 
 export type EntradaDeMesa = Partida | PartidaTercetos | ObservadaVersionada;
 
@@ -97,7 +106,7 @@ export type EntradaDeMesa = Partida | PartidaTercetos | ObservadaVersionada;
 interface Mostrada {
   manoNumero: number;
   lance: Pick<Partida["lance"] | PartidaTercetos["lance"], "tipo" | "duelo">;
-  vista: Pick<Partida["vista"], "dador" | "acciones" | "vueltas" | "cobros" | "indiceCobroLateral">
+  vista: Pick<Partida["vista"], "dador" | "acciones" | "vueltas" | "cobros" | "indiceCobroLateral" | "resultado">
     & { equipoPorAsiento: readonly number[] };
   indicaciones?: Partida["indicaciones"];
   ganadorPartida: number | null;
@@ -106,14 +115,58 @@ interface Mostrada {
 function paraEventos(partida: EntradaDeMesa): Mostrada {
   if (!("mesa" in partida)) return partida;
   const { mesa } = partida;
-  const { dador, acciones, vueltas, cobros, indicaciones } = mesa.tablero;
+  const { dador, acciones, vueltas, cobros, indicaciones, resultado, indiceCobroLateral } = mesa.tablero;
   return {
     manoNumero: mesa.manoNumero,
     lance: { tipo: "simple", duelo: null },
-    vista: { dador, acciones, vueltas, cobros, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
+    vista: { dador, acciones, vueltas, cobros, resultado, indiceCobroLateral, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
     indicaciones,
-    ganadorPartida: mesa.estado === "terminada" ? (mesa.puntos[0] > mesa.puntos[1] ? 0 : 1) : null,
+    ganadorPartida: ganadorDelChicoObservado(mesa),
   };
+}
+
+/** Compara las lecturas autorizadas, antes de construir o consumir los pasos intermedios. */
+function compararLecturas(anterior: EntradaDeMesa, actual: EntradaDeMesa): "continua" | "anterior" | "salto" {
+  if (("mesa" in anterior) !== ("mesa" in actual)) return "salto";
+  if ("mesa" in anterior && "mesa" in actual && (anterior.mesa.id !== actual.mesa.id
+      || (actual.mesa.estado === "interrumpida" && anterior.mesa.estado !== "interrumpida"))) return "salto";
+  const a = paraEventos(anterior);
+  const b = paraEventos(actual);
+  if (a.manoNumero !== b.manoNumero) {
+    return b.manoNumero === a.manoNumero + 1 && a.vista.resultado != null && a.ganadorPartida == null ? "continua" : "salto";
+  }
+  const previo = { ...a.vista, indicaciones: a.indicaciones };
+  if (a.lance.tipo === b.lance.tipo && a.lance.duelo === b.lance.duelo) {
+    if (!continuaLance(previo, { ...b.vista, indicaciones: b.indicaciones })) return "salto";
+    const mismoCursor = a.vista.acciones.length === b.vista.acciones.length
+      && (a.indicaciones?.length ?? 0) === (b.indicaciones?.length ?? 0);
+    if (!mismoCursor) return "continua";
+    // Un pase de flor privado o un abandono pueden confirmar el cobro o el cierre sin sumar
+    // una acción pública. La instantánea previa no puede deshacer esa confirmación.
+    const chicoPrevio = "mesa" in anterior ? anterior.mesa.estado === "terminada" : a.ganadorPartida != null;
+    const chicoActual = "mesa" in actual ? actual.mesa.estado === "terminada" : b.ganadorPartida != null;
+    const nuevoCierre = (chicoActual && !chicoPrevio) || (b.vista.resultado != null && a.vista.resultado == null);
+    const perdioConfirmacion = b.vista.cobros.length < a.vista.cobros.length
+      || (a.vista.resultado != null && b.vista.resultado == null) || (chicoPrevio && !chicoActual);
+    if (perdioConfirmacion && !nuevoCierre
+        && cobrosNuevos(a.vista.cobros, b.vista.cobros).length === 0) return "anterior";
+    return "continua";
+  }
+  if ("mesa" in actual || actual.formato !== "triples" || a.lance.duelo == null || b.lance.duelo == null
+      || a.lance.duelo >= b.lance.duelo) return "salto";
+  const archivo = actual.historialLances.find(l => l.duelo === a.lance.duelo);
+  return archivo && continuaLance(previo, archivo) ? "continua" : "salto";
+}
+
+function mismaPosicion(anterior: EntradaDeMesa, actual: EntradaDeMesa) {
+  if (anterior.version !== actual.version || anterior.manoNumero !== actual.manoNumero
+      || anterior.indicaciones?.length !== actual.indicaciones?.length) return false;
+  if ("mesa" in anterior && "mesa" in actual) {
+    const a = anterior.mesa, b = actual.mesa;
+    return a.estado === b.estado && a.puntos[0] === b.puntos[0] && a.puntos[1] === b.puntos[1]
+      && a.tablero.cobros.length === b.tablero.cobros.length && !!a.tablero.resultado === !!b.tablero.resultado;
+  }
+  return !("mesa" in anterior) && !("mesa" in actual) && anterior.ganadorPartida === actual.ganadorPartida;
 }
 
 // Solo estos cantos esperan una respuesta de quien los recibe.
@@ -141,6 +194,17 @@ export function cantoDeVoz(partida: Mostrada, voz: Voz, miAsiento: number | null
 function mismoLance(antes: Mostrada, despues: Mostrada) {
   return antes.manoNumero === despues.manoNumero && antes.lance.tipo === despues.lance.tipo
     && antes.lance.duelo === despues.lance.duelo && antes.vista.acciones.length <= despues.vista.acciones.length;
+}
+
+// El cobro del truco puede cambiar la posición de los demás cobros al terminar la mano.
+function cobrosNuevos(antes: Mostrada["vista"]["cobros"], despues: Mostrada["vista"]["cobros"]) {
+  const vistos = [...antes];
+  return despues.filter(c => {
+    const i = vistos.findIndex(v => v.motivo === c.motivo && v.equipo === c.equipo && v.tantos === c.tantos);
+    if (i < 0) return true;
+    vistos.splice(i, 1);
+    return false;
+  });
 }
 
 /**
@@ -182,19 +246,13 @@ export function eventosEntre(antes: Mostrada | undefined, despues: Mostrada, miA
     eventos.push({ tipo: "vuelta", ganador: ganada?.asiento ?? null, nuestra: mio != null && ganada?.equipo === mio });
   }
 
-  // Un cobro puede cambiar de lugar entre dos pasos (el del truco se suma al final de la mano).
-  const yaCobrados = [...base.cobros];
-  for (const c of vista.cobros) {
-    const visto = yaCobrados.findIndex(y => y.motivo === c.motivo && y.equipo === c.equipo && y.tantos === c.tantos);
-    if (visto >= 0) {
-      yaCobrados.splice(visto, 1);
-      continue;
-    }
+  for (const c of cobrosNuevos(base.cobros, vista.cobros)) {
     eventos.push({ tipo: "cobro", equipo: c.equipo, tantos: c.tantos, nuestro: mio != null && c.equipo === mio });
   }
 
   if (antes.ganadorPartida == null && despues.ganadorPartida != null) {
-    eventos.push({ tipo: "chico", nuestro: mio != null && despues.ganadorPartida === mio });
+    eventos.push({ tipo: "chico", nuestro: mio != null && despues.ganadorPartida === mio,
+      ...(miAsiento == null && { espectador: true as const }) });
   }
   return eventos;
 }
@@ -230,6 +288,7 @@ export function eventosEnPantalla(previo: EnPantalla, actual: EnPantalla, porPas
   const { partida, voz } = actual;
   if (!partida || !previo.partida) return [];
   if (previo.partida === partida && previo.voz === voz) return [];
+  if (!porPaso && compararLecturas(previo.partida, partida) !== "continua") return [];
   const antes = paraEventos(previo.partida);
   const despues = paraEventos(partida);
   let eventos = eventosEntre(antes, despues, miAsiento, nombre);

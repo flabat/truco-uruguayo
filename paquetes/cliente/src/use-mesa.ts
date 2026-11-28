@@ -18,6 +18,8 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
   const [partida, setPartida] = useState<PartidaJugador>();
   const [reconexion, setReconexion] = useState(0);
   const [conectada, setConectada] = useState(false);
+  // Una notificación recibida durante una lectura sólo solicita la próxima versión; no interrumpe la mesa.
+  const [enCorte, setEnCorte] = useState(false);
   const [error, setError] = useState<ErrorMesa | null>(null);
   const refrescar = useRef<() => Promise<void>>(async () => {});
 
@@ -72,7 +74,10 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
             if (recuperando) animar = false;
             mano.llegadaEnVivo = animar;
           }
-          if (canal && canal === socket && canal.readyState === abierto) recuperando = false;
+          if (canal && canal === socket && canal.readyState === abierto) {
+            recuperando = false;
+            setEnCorte(false);
+          }
           primeraLectura = false;
           setMesa(sala);
           setPartida(mano);
@@ -85,6 +90,7 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
       } catch (e) {
         if (cancel.signal.aborted) return;
         recuperando = true;
+        setEnCorte(true);
         generacion++;
         setConectada(false);
         // 409: quien abandonó o fue reemplazado ya no vuelve a la mesa; el servidor dice por qué.
@@ -121,6 +127,7 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
         if (cancel.signal.aborted) return;
         socket = undefined;
         recuperando = true;
+        setEnCorte(true);
         generacion++;
         setConectada(false);
         clearTimeout(timer);
@@ -130,6 +137,8 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
     }
 
     function sinRed() {
+      recuperando = true;
+      setEnCorte(true);
       setConectada(false);
       socket?.close();
     }
@@ -152,5 +161,5 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
     await refrescar.current();
   }, [cliente, ruta]);
 
-  return { ruta, mesa, partida, conectada, reconexion, error, refrescar, abandonar, reemplazar };
+  return { ruta, mesa, partida, conectada, enCorte, reconexion, error, refrescar, abandonar, reemplazar };
 }

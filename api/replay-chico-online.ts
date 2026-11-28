@@ -1,9 +1,10 @@
-import { turnosDeEquipo } from "./turnos.ts";
+import { indicacionesParaPresentar, lancesParaPresentar, vistaParaPresentar } from "./tablero-espectador.ts";
+import { turnosParaPresentar } from "@eltruco/motor/historial-publico.ts";
 import { signals, type PublicTurn, type Signal } from "../training/contracts/index.ts";
 import { vistaDelPie, type IndicacionPie } from "@eltruco/motor/senas-pie.ts";
 import { esCardId } from "@eltruco/motor/cartas.ts";
 import {
-  anticiparAnteFlor, aplicarOnline, historialPublico, iniciarOnline, marcadorOnline, vistaOnline, vistaTercetos,
+  anticiparAnteFlor, aplicarOnline, iniciarOnline, marcadorOnline, vistaOnline, vistaTercetos,
   type AccionOnline, type Cobro, type EstadoOnline,
 } from "@eltruco/motor/mesa-online.ts";
 import { esAsientoOnline, esRepartoOnline } from "@eltruco/motor/reparto.ts";
@@ -85,9 +86,14 @@ export function decidirChicoOnline(previo: EstadoChicoOnline, entrada: unknown, 
 
 export function vistaChicoOnline({ motor, perfil, turnos }: EstadoChicoOnline, asiento: number, indicaciones?: readonly IndicacionPie[]) {
   if (!esAsientoOnline(asiento) || asiento >= motor.mano.reparto.manos.length) throw new RangeError("Asiento fuera de la mesa.");
-  const comunicacion = indicaciones && { pie: vistaDelPie(motor, asiento, indicaciones), indicaciones };
+  const pie = indicaciones && vistaDelPie(motor, asiento, indicaciones);
+  const comunicacion = indicaciones && { ...(pie && { pie }), indicaciones: indicacionesParaPresentar(motor, indicaciones) };
   if (perfil === "tercetos-v1") {
-    return { ...comunicacion, ...vistaTercetos(motor, asiento), lance: motor.lance, historialLances: historialPublico(motor.historialLances!) };
+    return { ...comunicacion, ...vistaParaPresentar(motor, vistaTercetos(motor, asiento)),
+      lance: motor.lance, historialLances: lancesParaPresentar(motor) };
   }
-  return { ...vistaOnline(motor, asiento), ...comunicacion, ...(indicaciones === undefined && perfil === "pairs-private-senas" && { turnos: turnosDeEquipo(turnos, asiento) }) };
+  return { ...vistaParaPresentar(motor, vistaOnline(motor, asiento)), ...comunicacion,
+    ...(indicaciones === undefined && perfil === "pairs-private-senas" && {
+      turnos: turnosParaPresentar(turnos, asiento, motor.mano.reparto.respondenSinFlor),
+    }) };
 }
