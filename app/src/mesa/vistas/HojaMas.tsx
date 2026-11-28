@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, Switch, Text, View } from "react-native";
 import { mensajeDe } from "@eltruco/cliente/cliente.ts";
+import { identificadorCorto } from "@eltruco/cliente/modelos.ts";
 import { colores, fuentes } from "../../tema.ts";
 import { baseDeLaApi } from "../../configuracion.ts";
 import { esWeb } from "../../ingreso/plataforma.ts";
@@ -96,7 +97,7 @@ export function HojaMas({ versionReglas, politica, nombreModelo, preferencias, c
         <View style={estilos.modelo}>
           <Text style={estilos.etiqueta}>Modelo de la computadora</Text>
           <Text style={estilos.valor}>{nombreModelo ?? politica ?? "Sin informar"}</Text>
-          {politica && nombreModelo ? <Text style={[estilosDeHoja.nota, estilos.id]} numberOfLines={1}>{politica}</Text> : null}
+          {politica && nombreModelo ? <Text style={[estilosDeHoja.nota, estilos.id]} numberOfLines={1}>{identificadorCorto(politica)}</Text> : null}
         </View>
       </Apartado>
       <View style={estilosDeHoja.botones}>
