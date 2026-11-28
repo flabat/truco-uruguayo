@@ -73,7 +73,7 @@ async function verificarPublicaciones(persona) {
   // Un método sin generación no se puede publicar hasta registrarle un apodo (#487).
   assert.throws(() => politica("activate", "duel", primero), /no tiene generación/);
   assert.equal((await publicados()).rowCount, 0);
-  assert.match(politica("generacion", "Prueba", modelo.kind), /^Prueba = generación \d+$/);
+  assert.match(politica("generacion", "Prueba", modelo.kind), /^Prueba = generación (nueva )?\d+$/);
   const { rows: [{ numero }] } = await pool.query("SELECT numero FROM juego.generaciones_modelo WHERE apodo='Prueba'");
   const inicio = await diaUruguayo();
   assert.equal(politica("activate", "duel", primero), primero);

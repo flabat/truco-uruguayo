@@ -53,3 +53,8 @@ export function claveDeMesa(formato: "duel" | "pairs" | "pairs-senas" | "pairs-p
 export function edicionDeMesa(politica: string, clave: ClaveModelo, nombre: string | null, publicado: string | null): EdicionModelo | undefined {
   return nombre != null ? { nombre, publicado } : edicionFija(politica, clave);
 }
+
+// Lo que se lee como modelo de la mesa: su nombre o, si no tiene publicación, el identificador corto.
+export function textoModelo(nombre: string | undefined, politica: string | undefined): string {
+  return nombre ?? (politica ? identificadorCorto(politica) : "Sin informar");
+}

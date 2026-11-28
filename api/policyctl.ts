@@ -34,13 +34,15 @@ try {
     console.log(rawFormat === "pairs-pie" ? politicaPieParejas : rawFormat === "triples-pie" ? politicaPie : incumbent.id);
   } else if (command === "generacion") {
     // Los modelos se nombran por la generación de su tipo (#487): un tipo nuevo necesita un apodo antes de activarse.
-    const [apodo, tipo] = [rawFormat, pin];
-    if (!apodo?.trim() || !tipo) throw new Error("Usá generacion <apodo> <tipo>.");
+    // Un apodo pegado con el acento descompuesto o con espacios es el mismo apodo.
+    const apodo = rawFormat?.normalize("NFC").trim(), tipo = pin?.trim();
+    if (!apodo || !tipo) throw new Error("Usá generacion <apodo> <tipo>.");
     const db = await pool.connect();
     try {
       await db.query("BEGIN");
       await db.query("LOCK TABLE juego.generaciones_modelo IN SHARE ROW EXCLUSIVE MODE");
       const existente = (await db.query("SELECT numero FROM juego.generaciones_modelo WHERE apodo=$1", [apodo])).rows[0];
+      if (existente?.numero === 0) throw new Error("La generación 0 (Clásico) es la de los bots escritos a mano.");
       const numero: number = existente?.numero ?? (await db.query(`INSERT INTO juego.generaciones_modelo
         SELECT coalesce(max(numero), -1) + 1, $1 FROM juego.generaciones_modelo RETURNING numero`, [apodo])).rows[0].numero;
       await db.query("INSERT INTO juego.tipos_modelo VALUES ($1,$2) ON CONFLICT (tipo) DO NOTHING", [tipo, numero]);
@@ -48,7 +50,7 @@ try {
         JOIN juego.generaciones_modelo g ON g.numero = t.generacion WHERE t.tipo=$1`, [tipo]);
       if (actual.numero !== numero) throw new Error(`El tipo ${tipo} ya pertenece a la generación ${actual.numero} (${actual.apodo}).`);
       await db.query("COMMIT");
-      console.log(`${apodo} = generación ${numero}`);
+      console.log(`${apodo} = generación ${existente ? "" : "nueva "}${numero}`);
     } catch (error) {
       await db.query("ROLLBACK");
       throw error;

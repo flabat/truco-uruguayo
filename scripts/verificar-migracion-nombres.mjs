@@ -1,6 +1,7 @@
 // Corre dentro de la API de check:stack con una base nueva: migra publicaciones como las del VPS a los nombres
 // por generación (#487) y comprueba el disparador que nombra las activaciones nuevas.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
@@ -85,6 +86,15 @@ try {
   // Volver a un modelo publicado conserva su nombre y su fecha.
   await activar("2".repeat(64));
   assert.deepEqual(await publicacion("2".repeat(64)), { nombre: "Coronilla · D2.0", fecha: "2026-11-23" });
+
+  // policyctl generacion: la generación 0 es de los bots escritos a mano, y un apodo con espacios o con el acento
+  // descompuesto es el mismo apodo.
+  const policyctl = (...args) => execFileSync(process.execPath, ["policyctl.ts", ...args],
+    { encoding: "utf8", stdio: "pipe", env: { ...process.env, DATABASE_URL: url.href } }).trim();
+  assert.throws(() => policyctl("generacion", "Clásico", "metodo-nuevo-v1"), /bots escritos a mano/);
+  await assert.rejects(db.query("INSERT INTO juego.tipos_modelo VALUES ('otro-v1', 0)"), { code: "23514" });
+  assert.equal(policyctl("generacion", " Ibirapita\u0301 ", "truco-regularized-v2"), "Ibirapitá = generación 3");
+  assert.equal(policyctl("generacion", "Nuevo", "metodo-nuevo-v1"), "Nuevo = generación nueva 4");
 
   // Las letras de la base coinciden con las del código compartido.
   const { letraDeClave } = await import("@eltruco/cliente/modelos.ts");

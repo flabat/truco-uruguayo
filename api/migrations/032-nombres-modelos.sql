@@ -5,9 +5,10 @@ CREATE TABLE juego.generaciones_modelo (
   numero integer PRIMARY KEY CHECK (numero >= 0),
   apodo text NOT NULL UNIQUE CHECK (apodo <> '')
 );
+-- La generación 0 son los bots escritos a mano (paquetes/cliente/src/modelos.ts): ningún tipo de artefacto la usa.
 CREATE TABLE juego.tipos_modelo (
   tipo text PRIMARY KEY,
-  generacion integer NOT NULL REFERENCES juego.generaciones_modelo
+  generacion integer NOT NULL CHECK (generacion > 0) REFERENCES juego.generaciones_modelo
 );
 INSERT INTO juego.generaciones_modelo VALUES (0, 'Clásico'), (1, 'Ceibo'), (2, 'Coronilla'), (3, 'Ibirapitá');
 INSERT INTO juego.tipos_modelo VALUES
