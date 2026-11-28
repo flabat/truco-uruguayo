@@ -133,12 +133,25 @@ try {
   assert.deepEqual(await privada.json(), await desconocida.json());
   assert.equal(desconocida.status, 404);
   await pool.query("UPDATE juego.mesas SET publica=true, ultimo_hecho_publico=now()-interval '6 minutes' WHERE id=$1", [id]);
-  assert.equal((await leer(id, lector, vista.tag)).status, 404);
+  const pausa = await huella(id);
+  const listaEnPausa = await ok("", lector);
+  assert.ok(!listaEnPausa.datos.mesas.some(m => m.id === id));
+  const quieta = await ok(id, lector);
+  assert.equal(quieta.datos.estado, "en-juego");
+  assert.equal(quieta.datos.vozDisponible, false);
+  assert.deepEqual(quieta.datos.tablero, vista.datos.tablero);
+  assert.equal((await leer(id, lector, quieta.tag)).status, 304);
+  assert.equal((await leer("", lector, listaEnPausa.tag)).status, 304);
+  assert.deepEqual(await huella(id), pausa, "ni el enlace ni los dos sondeos renuevan la actividad");
 
   // Se cierra el chico por el rechazo de un retruco después de la primera vuelta.
   const sale = vista.datos.tablero.turnoDeCartas;
   await actuar(sale, { tipo: "truco" });
+  const visibleDeNuevo = await leer("", lector, listaEnPausa.tag);
+  assert.equal(visibleDeNuevo.status, 200);
+  assert.ok((await visibleDeNuevo.json()).mesas.some(m => m.id === id));
   const canto = await ok(id, lector);
+  assert.notEqual(canto.tag, quieta.tag);
   assert.deepEqual(canto.datos.tablero.acciones.at(-1), { tipo: "truco", asiento: sale });
   assert.deepEqual(await ok(id, ana), canto);
   const canta = (sale + 1) % 4;
@@ -155,9 +168,18 @@ try {
   assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === id));
   await pool.query("UPDATE juego.mesas SET fin_publico=now()-interval '31 minutes' WHERE id=$1", [id]);
   assert.equal((await leer(id, lector, fin.tag)).status, 404);
+  await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now()-interval '61 seconds' WHERE id=$1", [expo.id]);
+  assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === expo.id));
+  const expoQuieto = (await ok(expo.id, lector)).datos;
+  assert.equal(expoQuieto.estado, "en-juego");
+  assert.equal(expoQuieto.vozDisponible, false);
+  await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now(), fallos_exhibicion=1 WHERE id=$1", [expo.id]);
+  assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === expo.id));
+  assert.deepEqual((await ok(expo.id, lector)).datos.tablero, expoQuieto.tablero);
   await pool.query("UPDATE juego.mesas SET exhibicion_retirada=true WHERE id=$1", [expo.id]);
   const retirada = (await ok(expo.id, lector)).datos;
   assert.equal(retirada.estado, "interrumpida");
+  assert.deepEqual(retirada.tablero, expoQuieto.tablero);
   assert.deepEqual(retirada.edicionModelo, edicion);
   await pool.query("DELETE FROM juego.publicaciones_modelo WHERE pin=$1", [pin]);
   assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === expo.id));
@@ -174,5 +196,42 @@ try {
   assert.deepEqual(manoDos.datos.puntos, manoUno.datos.puntos);
   assert.deepEqual(manoDos.datos.tablero.acciones, []);
   assert.notEqual(manoDos.tag, manoUno.tag);
+  const salir = async (mesa, persona) => {
+    const respuesta = await fetch(new URL("/api/mesas/" + mesa + "/abandonar", base), {
+      method: "POST", headers: { Cookie: persona.cookie, Origin: new URL(process.env.WEB_ORIGIN).origin },
+    });
+    assert.equal(respuesta.status, 204);
+  };
+  const espera = await altas(false);
+  await salir(espera.id, ana);
+  assert.equal((await leer(espera.id, lector, "*")).status, 404);
+  const conReemplazo = await altas(false);
+  await repartir(conReemplazo.id, [0,1,2,3]);
+  const previa = await ok(conReemplazo.id, lector);
+  await salir(conReemplazo.id, jugadores[1]);
+  const cedida = (await ok(conReemplazo.id, lector)).datos;
+  assert.deepEqual(cedida.tablero, previa.datos.tablero);
+  assert.equal(cedida.estado, "en-juego");
+  assert.equal(cedida.asientos[1].tipo, "computadora");
+  assert.equal(cedida.origen, "humana");
+  assert.ok((await ok("", lector)).datos.mesas.some(m => m.id === conReemplazo.id && m.computadoras === 1));
+  // En duelo la salida cierra el chico incluso sin haber jugado la primera carta.
+  const { rows: [duelo] } = await pool.query(`INSERT INTO juego.mesas(modo, meta, creador, invitacion, publica)
+    VALUES ('1v1',30,$1,$2,true) RETURNING id`, [ana.id, randomUUID()]);
+  await pool.query(`INSERT INTO juego.asientos(mesa,asiento,jugador,computadora)
+    VALUES ($1,0,$2,false),($1,1,$3,false)`, [duelo.id, ana.id, rival.id]);
+  await partidas.leer(duelo.id, ana.id);
+  const primerReparto = await ok(duelo.id, lector);
+  assert.equal(primerReparto.datos.estado, "en-juego");
+  assert.ok((await ok("", lector)).datos.mesas.some(m => m.id === duelo.id));
+  await salir(duelo.id, rival);
+  const abandono = await leer(duelo.id, lector, primerReparto.tag);
+  assert.equal(abandono.status, 200);
+  assert.equal((await abandono.json()).estado, "terminada");
+  const tagFinal = abandono.headers.get("etag");
+  assert.equal((await leer(duelo.id, lector, tagFinal)).status, 304);
+  assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === duelo.id));
+  await pool.query("UPDATE juego.mesas SET fin_publico=now()-interval '31 minutes' WHERE id=$1", [duelo.id]);
+  assert.equal((await leer(duelo.id, lector, tagFinal)).status, 404);
   console.log("Lecturas neutrales idénticas con dos cuentas, cartas permutadas y cuatro señas o silencio. Caché, acceso, frescura y cierre verificados.");
 } finally { await pool.end(); }

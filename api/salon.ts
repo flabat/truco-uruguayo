@@ -8,7 +8,7 @@ import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, responderJson } from "./http.ts";
 import { FalloDiscord } from "./discord.ts";
 import type { crearVoz } from "./voz-discord.ts";
-import { disponibleParaVoz } from "./publicacion-mesa.ts";
+import { disponibleParaMirar, disponibleParaVoz } from "./publicacion-mesa.ts";
 import { formatoMesa } from "./mesas.ts";
 import { claveDeMesa, edicionDeMesa } from "@eltruco/cliente/modelos.ts";
 import { restaurar, type Registro } from "./turnos.ts";
@@ -34,6 +34,7 @@ interface FilaDetalle extends Fila {
   registro: Registro;
   version: number;
   politica: string;
+  admite_voz: boolean;
   nombre_modelo: string | null;
   fecha_modelo: string | null;
 }
@@ -117,12 +118,11 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
       }
     }
     const { rows: [fila] } = await pool.query<FilaDetalle>(`
-      SELECT ${columnas}, h.registro, h.version, m.politica,
+      SELECT ${columnas}, h.registro, h.version, m.politica, (${disponibleParaVoz}) AS admite_voz,
         p.nombre AS nombre_modelo, to_char(p.publicada_el, 'YYYY-MM-DD') AS fecha_modelo
       FROM juego.mesas m ${manoActual(true)}
       LEFT JOIN juego.publicaciones_modelo p ON p.pin = m.politica
-      WHERE m.id=$1 AND (${disponibleParaVoz}
-        OR (m.publica AND m.exhibicion_retirada AND m.ultimo_hecho_publico IS NOT NULL AND m.fin_publico IS NULL))`, [id]);
+      WHERE m.id=$1 AND ${disponibleParaMirar}`, [id]);
     if (!fila) return ausente();
     const mesa = resumen(fila);
     let actual = tableros.get(fila.id);
@@ -143,7 +143,7 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
       ...mesa, asientos, estado, versionReglas: fila.registro.version_reglas, politica: fila.politica,
       edicionModelo: edicionDeMesa(fila.politica, claveDeMesa(mesa.formato, fila.version_senas === versionSenasPie),
         fila.nombre_modelo, fila.fecha_modelo),
-      vozDisponible: Boolean(voz) && estado !== "interrumpida", tablero: actual.tablero,
+      vozDisponible: Boolean(voz && fila.admite_voz), tablero: actual.tablero,
     });
   };
 }
