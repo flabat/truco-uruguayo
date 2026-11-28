@@ -84,6 +84,7 @@ node scripts/verificar-ingreso-dev.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-credenciales.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-exhibiciones.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-migracion-salon.mjs
+"${compose[@]}" exec -T api node --input-type=module < scripts/verificar-migracion-nombres.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-mesas.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-sesion-app.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-auth-dev-apagado.mjs
@@ -99,16 +100,21 @@ COMPOSE_PROJECT_NAME="$project" npm run auth:api
 "${compose[@]}" exec -T api node --input-type=module - al-pie < scripts/verificar-ensayos.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-cierres-tercetos.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-persistencia-tercetos.mjs
-for formato in duel pairs pairs-private-senas; do
-  pin=$(node scripts/actor-ensayo.ts "$formato" | "${compose[@]}" exec -T api node policyctl.ts register "$formato")
+# Registra un actor de ensayo y lo activa. Su tipo de prueba recibe el apodo «Prueba» si no tiene generación (#487).
+activar_ensayo() {
+  local formato=$1 artefacto tipo pin
+  artefacto=$(node scripts/actor-ensayo.ts "$formato")
+  tipo=$(printf '%s' "$artefacto" | node -e '{ const a = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(a.kind ?? a.schema) }')
+  if [[ -z $(sql "SELECT 1 FROM juego.tipos_modelo WHERE tipo='$tipo'") ]]; then
+    "${compose[@]}" exec -T api node policyctl.ts generacion Prueba "$tipo"
+  fi
+  pin=$(printf '%s' "$artefacto" | "${compose[@]}" exec -T api node policyctl.ts register "$formato")
   "${compose[@]}" exec -T api node policyctl.ts activate "$formato" "$pin"
-done
+}
+for formato in duel pairs pairs-private-senas; do activar_ensayo "$formato"; done
 "${compose[@]}" exec -T api node --input-type=module - aprendidos < scripts/verificar-ensayos.mjs
 # Actores aprendidos al pie: las mesas nuevas los toman y la computadora juega chicos completos con ellos.
-for formato in pairs-pie triples-pie; do
-  pin=$(node scripts/actor-ensayo.ts "$formato" | "${compose[@]}" exec -T api node policyctl.ts register "$formato")
-  "${compose[@]}" exec -T api node policyctl.ts activate "$formato" "$pin"
-done
+for formato in pairs-pie triples-pie; do activar_ensayo "$formato"; done
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-pie-aprendido.mjs
 "${compose[@]}" exec -T api node --input-type=module - al-pie-aprendido < scripts/verificar-ensayos.mjs
 for formato in pairs-pie triples-pie; do "${compose[@]}" exec -T api node policyctl.ts rollback "$formato"; done
