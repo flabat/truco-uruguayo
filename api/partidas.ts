@@ -8,6 +8,7 @@ import {
 import { crearIndicacionPie, pieQueResponde, textoFrasePie, versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { confirmarJugadaPieDB, continuarAlPie, destinosAtendidos, guardarPalabraPie, pieEsperado, programarBotPie, vistaPiePrivada } from "./partidas-pie.ts";
 import { aDecidir } from "@eltruco/motor/cantos-online.ts";
+import { indicacionesParaPresentar, vistaParaPresentar } from "./tablero-espectador.ts";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, leerJson, responderJson } from "./http.ts";
@@ -76,7 +77,7 @@ function ganador(puntos: Tanteador, meta: number) {
 }
 
 function vista(mano: ManoPublicable, formato: FormatoMesa, numero: number, version: number, asiento: Asiento, esperan: readonly number[]) {
-  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: mano.indicaciones,
+  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: indicacionesParaPresentar(mano.estado, mano.indicaciones),
     pie: vistaPiePrivada(mano, asiento, esperan) };
   // Mientras el pie de la computadora responde el envido, el compañero humano no tiene respuesta que elegir.
   const callar = <V extends { legales: readonly unknown[] }>(v: V): V => pie?.pie?.responde === undefined ? v : { ...v, legales: [] };
@@ -89,7 +90,7 @@ function vista(mano: ManoPublicable, formato: FormatoMesa, numero: number, versi
   const versionSenas = signalVersionFor(formato);
   return normalizarPartida({ version, formato, manoNumero: numero, puntos, meta, ganadorPartida: ganador(puntos, meta),
     ...pie, ...(!pie && versionSenas && {versionSenas, turnos: turnosDeEquipo(mano.turnos, asiento)}),
-    vista: callar(vistaOnline(mano.estado, asiento)) });
+    vista: callar(vistaParaPresentar(mano.estado, vistaOnline(mano.estado, asiento))) });
 }
 
 type CierreAbandono = NonNullable<PartidaJugador["cierreAbandono"]>;

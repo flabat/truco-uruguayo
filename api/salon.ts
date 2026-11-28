@@ -30,6 +30,9 @@ interface Fila {
 }
 
 interface FilaDetalle extends Fila {
+  ganador: 0 | 1 | null;
+  asiento_salida: number | null;
+  motivo_salida: "abandonada" | "desconectada" | null;
   registro: Registro;
   version: number;
   politica: string;
@@ -117,8 +120,14 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
     }
     const { rows: [fila] } = await pool.query<FilaDetalle>(`
       SELECT ${columnas}, h.registro, h.version, m.politica,
+        (c.evento->>'ganador')::integer AS ganador, (s.evento->>'asiento')::integer AS asiento_salida,
+        s.evento->>'motivo' AS motivo_salida,
         p.nombre AS nombre_modelo, to_char(p.publicada_el, 'YYYY-MM-DD') AS fecha_modelo
       FROM juego.mesas m ${manoActual(true)}
+      LEFT JOIN juego.eventos_chico c ON m.fin_publico IS NOT NULL AND c.mesa=m.id
+        AND c.mano=h.numero AND c.posicion=h.cantidad+1 AND c.evento->>'tipo'='cierre'
+      LEFT JOIN juego.eventos_chico s ON c.evento->>'estado'='abandonado' AND s.mesa=c.mesa
+        AND s.secuencia=c.secuencia-1 AND s.evento->>'tipo'='salida'
       LEFT JOIN juego.publicaciones_modelo p ON p.pin = m.politica
       WHERE m.id=$1 AND (${disponibleParaVoz}
         OR (m.publica AND m.exhibicion_retirada AND m.ultimo_hecho_publico IS NOT NULL AND m.fin_publico IS NULL))`, [id]);
@@ -139,7 +148,10 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
     }));
     const estado = fila.fin_publico ? "terminada" : fila.exhibicion_retirada ? "interrumpida" : "en-juego";
     responderVista(req, res, {
-      ...mesa, asientos, estado, versionReglas: fila.registro.version_reglas, politica: fila.politica,
+      ...mesa, asientos, estado,
+      ...(estado === "terminada" && fila.ganador != null && { cierreChico: { ganador: fila.ganador,
+        ...(fila.asiento_salida != null && fila.motivo_salida && { salida: { asiento: fila.asiento_salida, motivo: fila.motivo_salida } }) } }),
+      versionReglas: fila.registro.version_reglas, politica: fila.politica,
       edicionModelo: fila.nombre_modelo == null ? undefined : { nombre: fila.nombre_modelo, publicado: fila.fecha_modelo },
       vozDisponible: Boolean(voz) && estado !== "interrumpida", tablero: actual.tablero,
     });

@@ -612,7 +612,13 @@ async function probarEspectador() {
   const fin = await avanzar(jugadores, id, terminada);
   // La API puede terminar antes de que el visor presente la última jugada.
   const ganador = fin.vista.resultado.equipo + 1;
-  await expect(mesa.getByText(`El equipo ${ganador} ganó la mano.`, { exact: true })).toBeVisible(espera);
+  const tarjeta = mesa.getByTestId("fin-de-mano");
+  const alcance = fin.ganadorPartida == null ? "la mano" : "el chico";
+  await expect(tarjeta.getByRole("heading", { name: `El equipo ${ganador} ganó ${alcance}.` })).toBeVisible(espera);
+  await expect(tarjeta.getByText("Tantos de esta mano")).toBeVisible();
+  await expect(tarjeta.getByRole("img")).toHaveCount(0);
+  await expect(tarjeta.getByRole("button")).toHaveCount(0);
+  await expect(boton(clara, "Volver al salón")).toBeVisible();
   assert.deepEqual(await clara.evaluate(() => window.vistos), [], "el espectador vio cartas para tocar");
   await expect(boton(clara, "Cantos")).toHaveCount(0);
   await capturar(clara, "espectador-375x760");

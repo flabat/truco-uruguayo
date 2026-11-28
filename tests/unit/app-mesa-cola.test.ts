@@ -216,13 +216,13 @@ test("eventosEntre: los cantos propios no suenan; las voces que responden, sí",
   assert.deepEqual(eventosEntre(inicio1v1, respondido, 0), [{ tipo: "canto", asiento: 1, texto: "Retruco", paraMi: true }]);
 });
 
-test("eventosEnPantalla: un salto sin paso solo avisa el reparto", () => {
+test("eventosEnPantalla: una mano perdida aparece en silencio", () => {
   const vieja = { partida: en1v1({ acciones: [{ tipo: "carta", asiento: 1, carta: "copas-12" }] }) };
   const nueva = { partida: partidaDe(vistaDe(2, 0, {
     dador: 0, mano: 1, acciones: [{ tipo: "carta", asiento: 1, carta: "oros-03" }, { tipo: "envido", asiento: 1 }],
     vueltaActual: { salida: 1, jugadas: [{ asiento: 1, carta: "oros-03" }] },
   }), { manoNumero: 3, version: 9 }) };
-  assert.deepEqual(eventosEnPantalla(vieja, nueva, false, 0), [{ tipo: "reparto", dador: 0 }]);
+  assert.deepEqual(eventosEnPantalla(vieja, nueva, false, 0), []);
   const enLaMisma = { partida: en1v1({ acciones: [{ tipo: "carta", asiento: 1, carta: "copas-12" },
     { tipo: "carta", asiento: 0, carta: "espadas-01" }] }, { version: 5 }) };
   assert.deepEqual(eventosEnPantalla(vieja, enLaMisma, false, 0), [], "las cartas perdidas no se animan");
@@ -298,4 +298,31 @@ test("la primera mano de una mesa presenciada se reparte a la vista aunque no ha
   const segunda = partidaDe(vistaDe(4, 0, { dador: 0, mano: 1 }), { manoNumero: 2 });
   assert.deepEqual(eventosAlAbrir(segunda, true), [], "una mano posterior ya no es el reparto que se vio");
   assert.deepEqual(eventosAlAbrir(undefined, true), []);
+});
+
+test("una lectura equivalente no reinicia el reloj del globo en pantalla", () => {
+  const envido = en1v1({ acciones: [{ tipo: "envido", asiento: 1 }] });
+  const sonando = recibir<Recibida>(colaInicial<Recibida>(inicio1v1, false, 0, pasos), envido, false, 0, pasos);
+  const vigente = recibir<Recibida>(sonando, structuredClone(envido), false, 0, pasos);
+  assert.equal(vigente.turno, sonando.turno);
+  assert.equal(vigente.pasos.length, 1);
+  assert.notEqual(avanzar(vigente).turno, sonando.turno);
+});
+
+test("una sustitución del prefijo con la misma versión cancela los pasos y queda como base silenciosa", () => {
+  const conPendientes = recibir<Recibida>(colaInicial<Recibida>(antesDeLosBots, false, 0, pasos), despuesDeLosBots, false, 0, pasos);
+  const otra = en1v1({ acciones: [{ tipo: "envido", asiento: 1 }] }, { version: despuesDeLosBots.version });
+  const corregida = recibir<Recibida>(conPendientes, otra, false, 0, pasos);
+  assert.equal(corregida.base, conPendientes.base + 1);
+  assert.deepEqual(corregida.pasos, []);
+  assert.equal(enPantalla(corregida).partida, otra);
+  assert.deepEqual(eventosEnPantalla(enPantalla(conPendientes), enPantalla(corregida), false, 0), []);
+});
+
+test("perder la vista autorizada cancela la cola antes de pintar", () => {
+  const sonando = recibir<Recibida>(colaInicial<Recibida>(antesDeLosBots, false, 0, pasos), despuesDeLosBots, false, 0, pasos);
+  const privada = recibir<Recibida>(sonando, undefined, false, 0, pasos);
+  assert.equal(privada.base, sonando.base + 1);
+  assert.equal(enPantalla(privada).partida, undefined);
+  assert.deepEqual(privada.pasos, []);
 });

@@ -32,7 +32,16 @@ export interface OpcionesReproductor {
   escucharPrimerGesto?: (alGesto: () => void) => void;
 }
 
+export interface AudioDeMesa {
+  reproducirVoz(asiento: number, frase: FraseVoz): void;
+  reproducirEfecto(nombre: Efecto, opciones?: { volumen?: number }): void;
+  programarReparto(salidas: readonly number[]): () => void;
+  cerrar(): void;
+}
+
 export interface Reproductor {
+  /** Una sola mesa tiene el audio. Cerrar una pantalla vieja no afecta a la nueva. */
+  abrirMesa(): AudioDeMesa;
   reproducirVoz(asiento: number, frase: FraseVoz): void;
   reproducirEfecto(nombre: Efecto, opciones?: { volumen?: number }): void;
   precargar(asientos: readonly number[]): Promise<void>;
@@ -48,8 +57,10 @@ export const claveSonido = "truco.sonido";
 export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Reproductor {
   let activo = true;
   let desbloqueado = !o.esWeb;
-  /** Cambia al apagar: las colas viejas dejan de avanzar. */
+  /** Cambia al apagar o cambiar de pantalla. Cada cola recuerda su propia generación. */
   let generacion = 0;
+  let mesaActiva: symbol | null = null;
+  let cancelarReparto = () => {};
   const colas = new Map<number, number[][]>();
   const sonando = new Set<number>();
   const usadas = new Set<string>();
@@ -76,18 +87,52 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
         await pista("voz-" + asiento).reproducir(fuente, 1);
       }
     } finally {
-      sonando.delete(asiento);
-      if (mia === generacion) void avanzar(asiento);
+      if (mia === generacion) {
+        sonando.delete(asiento);
+        void avanzar(asiento);
+      }
     }
   }
 
   function callar() {
     generacion++;
     colas.clear();
+    sonando.clear();
+    cancelarReparto();
+    cancelarReparto = () => {};
     for (const nombre of usadas) motor.pista(nombre).detener();
   }
 
-  return {
+  const reproductor: Reproductor = {
+    abrirMesa() {
+      callar();
+      const mesa = Symbol();
+      mesaActiva = mesa;
+      return {
+        reproducirVoz(asiento, frase) {
+          if (mesaActiva === mesa) reproductor.reproducirVoz(asiento, frase);
+        },
+        reproducirEfecto(nombre, opciones) {
+          if (mesaActiva === mesa) reproductor.reproducirEfecto(nombre, opciones);
+        },
+        programarReparto(salidas) {
+          if (mesaActiva !== mesa || !puedeSonar()) return () => {};
+          cancelarReparto();
+          const alProgramar = generacion;
+          const roces = salidas.map(sale => setTimeout(() => {
+            if (mesaActiva === mesa && generacion === alProgramar) reproductor.reproducirEfecto("reparto");
+          }, sale));
+          const cancelar = () => roces.forEach(clearTimeout);
+          cancelarReparto = cancelar;
+          return cancelar;
+        },
+        cerrar() {
+          if (mesaActiva !== mesa) return;
+          mesaActiva = null;
+          callar();
+        },
+      };
+    },
     reproducirVoz(asiento, frase) {
       if (!puedeSonar()) return;
       const delAsiento = o.recursos.voces[asiento];
@@ -133,4 +178,5 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
       return () => { oyentes.delete(alCambiar); };
     },
   };
+  return reproductor;
 }
