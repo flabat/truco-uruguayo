@@ -58,6 +58,17 @@ try {
   assert.equal((await db.query("SELECT id FROM juego.mesas_en_juego")).rowCount, 0);
   assert.equal((await db.query("SELECT numero FROM juego.cupos_exhibicion")).rowCount, 10);
 
+  // El esquema admite lectores nuevos antes de habilitar la creación pública en la app.
+  const tercetos = (ensayo, cupo) => db.query(`INSERT INTO juego.mesas
+      (modo,perfil_tercetos,creador,invitacion,publica,solo_computadoras,cupo_exhibicion)
+    VALUES ('3v3','tercetos-v1',$1,$2,true,$3,$4) RETURNING id, origen`,
+    [jugador.id, randomUUID(), ensayo, cupo]);
+  const { rows: [publica] } = await tercetos(false, null);
+  assert.equal(publica.origen, "humana");
+  assert.equal((await db.query("SELECT id FROM juego.mesas_en_juego WHERE id=$1", [publica.id])).rowCount, 0);
+  await assert.rejects(tercetos(true, null), { code: "23514", constraint: "mesas_publicacion_check" });
+  await assert.rejects(tercetos(true, 1), { code: "23514" }); // La ampliación de cupos de exhibición es posterior.
+
   const alta = () => db.query(`INSERT INTO juego.mesas(modo,creador,invitacion,publica,solo_computadoras,cupo_exhibicion)
     VALUES ('1v1',$1,$2,true,true,1) RETURNING id, origen`, [jugador.id, randomUUID()]).then(r => r.rows[0]);
   const mesa = await alta();
