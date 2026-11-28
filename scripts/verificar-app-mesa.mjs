@@ -747,7 +747,13 @@ async function probarAvisosSuperpuestos() {
     await expect(p.getByTestId("mesa")).toBeVisible();
     await expect.poll(() => lecturas).toBe(2); // Inicial y sincronización de onopen.
     await expect(p.getByText("Reconectando…", { exact: true })).toHaveCount(0);
-    await p.getByLabel("Tanteador", { exact: true }).click();
+    // Un gesto real sobre el control de sonido habilita la reproducción del navegador.
+    const sonido = p.getByRole("switch", { name: "Sonido" });
+    await expect(sonido).toBeChecked();
+    await sonido.click();
+    await expect(sonido).not.toBeChecked();
+    await sonido.click();
+    await expect(sonido).toBeChecked();
     assert.deepEqual(await p.evaluate(() => window.reproducciones), []);
 
     const aviso = JSON.stringify({ tipo: "actualizar" });
