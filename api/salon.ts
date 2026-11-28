@@ -10,6 +10,7 @@ import { FalloDiscord } from "./discord.ts";
 import type { crearVoz } from "./voz-discord.ts";
 import { disponibleParaVoz } from "./publicacion-mesa.ts";
 import { formatoMesa } from "./mesas.ts";
+import { claveDeMesa, edicionDeMesa } from "@eltruco/cliente/modelos.ts";
 import { restaurar, type Registro } from "./turnos.ts";
 
 const directorio = "/api/salon/mesas";
@@ -140,7 +141,8 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
     const estado = fila.fin_publico ? "terminada" : fila.exhibicion_retirada ? "interrumpida" : "en-juego";
     responderVista(req, res, {
       ...mesa, asientos, estado, versionReglas: fila.registro.version_reglas, politica: fila.politica,
-      edicionModelo: fila.nombre_modelo == null ? undefined : { nombre: fila.nombre_modelo, publicado: fila.fecha_modelo },
+      edicionModelo: edicionDeMesa(fila.politica, claveDeMesa(mesa.formato, fila.version_senas === versionSenasPie),
+        fila.nombre_modelo, fila.fecha_modelo),
       vozDisponible: Boolean(voz) && estado !== "interrumpida", tablero: actual.tablero,
     });
   };

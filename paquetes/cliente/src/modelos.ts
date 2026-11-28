@@ -42,3 +42,14 @@ export function edicionFija(politica: string, clave?: ClaveModelo): EdicionModel
   const bot = bots[politica];
   return { nombre: nombreModelo(apodoClasico, codigoModelo(clave ?? bot.mesa, 0, bot.revision)), publicado: bot.publicado };
 }
+
+// La clave de una mesa según su formato; las mesas al pie tienen claves propias.
+export function claveDeMesa(formato: "duel" | "pairs" | "pairs-senas" | "pairs-private-senas" | "triples", alPie: boolean): ClaveModelo {
+  if (!alPie) return formato;
+  return formato === "triples" ? "triples-pie" : "pairs-pie";
+}
+
+// El modelo de una mesa: su publicación, o el nombre fijo si juega un bot escrito a mano.
+export function edicionDeMesa(politica: string, clave: ClaveModelo, nombre: string | null, publicado: string | null): EdicionModelo | undefined {
+  return nombre != null ? { nombre, publicado } : edicionFija(politica, clave);
+}

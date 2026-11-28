@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codigoModelo, edicionFija, identificadorCorto, letraDeClave, nombreModelo } from "../../paquetes/cliente/src/modelos.ts";
+import { claveDeMesa, codigoModelo, edicionDeMesa, edicionFija, identificadorCorto, letraDeClave, nombreModelo } from "../../paquetes/cliente/src/modelos.ts";
 
 const duelo3 = "5ddfce0cc19f1dafca5da1770be32c4cff95542c235fba952018a7e9413ccc96";
 
@@ -28,4 +28,18 @@ test("los bots escritos a mano son la generación Clásico según la mesa", () =
   assert.deepEqual(edicionFija("incumbent-online-v1"), { nombre: "Clásico · D0.0", publicado: "2026-11-19" });
   assert.equal(edicionFija("bot-v1", "duel"), undefined);
   assert.equal(edicionFija(duelo3, "duel"), undefined);
+});
+
+test("la clave de una mesa distingue las mesas al pie", () => {
+  assert.equal(claveDeMesa("duel", false), "duel");
+  assert.equal(claveDeMesa("pairs-private-senas", false), "pairs-private-senas");
+  assert.equal(claveDeMesa("pairs-private-senas", true), "pairs-pie");
+  assert.equal(claveDeMesa("triples", true), "triples-pie");
+  assert.equal(claveDeMesa("triples", false), "triples");
+});
+
+test("la mesa muestra la publicación o, si juega un bot escrito a mano, su nombre fijo", () => {
+  assert.deepEqual(edicionDeMesa(duelo3, "duel", "Ibirapitá · D3.0", "2026-11-28"), { nombre: "Ibirapitá · D3.0", publicado: "2026-11-28" });
+  assert.deepEqual(edicionDeMesa("incumbent-online-v1", "pairs-private-senas", null, null), { nombre: "Clásico · PS0.0", publicado: "2026-11-19" });
+  assert.equal(edicionDeMesa(duelo3, "duel", null, null), undefined);
 });
