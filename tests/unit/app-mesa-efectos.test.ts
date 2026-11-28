@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Evento } from "../../app/src/mesa/cola.ts";
+import { pasosDeVueltas } from "@eltruco/cliente/presentacion-vueltas.ts";
+import type { PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
+import { aplicarOnline, iniciarOnline, vistaOnline, type EstadoOnline } from "@eltruco/motor/mesa-online.ts";
+import { tableroEspectador } from "../../api/tablero-espectador.ts";
+import { avanzar, colaInicial, enPantalla, eventosAlAbrir, eventosEnPantalla, recibir, type Evento, type Versionada } from "../../app/src/mesa/cola.ts";
+import { pasosDelEspectador, versionarObservada, type MesaObservada } from "../../app/src/mesa/modelo.ts";
+import { partidaDe } from "./fixtures/app-mesa.ts";
 import { despacharEfectos, efectosDe, fraseDeCanto, type DestinoDeEfectos } from "../../app/src/mesa/efectos.ts";
 
 const carta = "1e" as never;
@@ -122,3 +128,76 @@ test("cada texto de canto vuelve a su acción para elegir el clip", () => {
 test("un canto sin clip no suena pero igual avisa si es para mí", () => {
   assert.deepEqual(efectosDe({ tipo: "canto", asiento: 1, texto: "Hola", paraMi: true }), { vibracion: "aviso" });
 });
+
+const repartida = iniciarOnline({
+  versionReparto: "online-1", dador: 0, mano: 1, muestra: "oros-01",
+  manos: [
+    ["espadas-07", "bastos-06", "copas-03"], ["oros-07", "copas-06", "bastos-01"],
+    ["bastos-07", "espadas-04", "copas-12"], ["espadas-03", "copas-01", "bastos-04"],
+  ],
+});
+
+function tras(estado: EstadoOnline, accion: Parameters<typeof aplicarOnline>[1]) {
+  const paso = aplicarOnline(estado, accion);
+  assert.ok(paso.ok);
+  return paso.estado;
+}
+const conNaipe = tras(repartida, { tipo: "carta", asiento: 1, carta: "oros-07" });
+const conTruco = tras(conNaipe, { tipo: "truco", asiento: 2 });
+const conQuiero = tras(conTruco, { tipo: "quiero", asiento: 1 });
+
+function mirar(estado: EstadoOnline, origen: MesaObservada["origen"]) {
+  const esHumana = origen === "humana";
+  return versionarObservada({
+    id: "m1", modo: "2v2", formato: "pairs", origen, humanos: esHumana ? 4 : 0, computadoras: esHumana ? 0 : 4,
+    manoNumero: 1, meta: estado.meta, puntos: [0, 0], estado: "en-juego", ultimaActividad: "2026-11-28T12:00:00Z",
+    asientos: ["Ana", "Diego", "Clara", "Beto"].map((nombre, asiento) =>
+      ({ nombre, asiento, equipo: asiento % 2, tipo: esHumana ? "humano" : "computadora" })),
+    tablero: tableroEspectador(estado),
+  });
+}
+
+// Avanzar los pasos que ambas rutas entregan a la pantalla y registrar cada llamada al reproductor.
+function comprobarAudioEnVivo<T extends Versionada>(proyectar: (estado: EstadoOnline) => T,
+    pasos: PasosNuevos<T>, miAsiento: number | null) {
+  const { llamadas, destino } = destinoContador();
+  const emitir = (e: Evento) => despacharEfectos(e, true, destino);
+  let cola = colaInicial(proyectar(repartida), false, 0, pasos);
+  function presentar(estado: EstadoOnline) {
+    let anterior = enPantalla(cola);
+    cola = recibir(cola, proyectar(estado), false, cola.reconexion, pasos);
+    for (;;) {
+      const actual = enPantalla(cola);
+      const porPaso = cola.pasos.length > 0;
+      eventosEnPantalla(anterior, actual, porPaso, miAsiento).forEach(emitir);
+      if (!porPaso) break;
+      anterior = actual;
+      cola = avanzar(cola);
+    }
+    return llamadas.splice(0);
+  }
+
+  assert.deepEqual(presentar(conTruco), ["efecto:naipe@0.5", 'voz:2:{"tipo":"canto","canto":"truco"}']);
+  assert.deepEqual(presentar(conTruco), [], "la misma lectura con objetos nuevos no repite clips");
+
+  cola = colaInicial(proyectar(conTruco), false, 0, pasos);
+  assert.deepEqual(cola.pasos, [], "al entrar no se encola el historial");
+  eventosAlAbrir(enPantalla(cola).partida, false).forEach(emitir);
+  assert.deepEqual(llamadas, []);
+
+  // La reconexión ya trae la carta y el canto: mostrar su posición actual sin repetirlos.
+  cola = recibir(colaInicial(proyectar(repartida), false, 0, pasos), proyectar(conTruco), false, 1, pasos);
+  assert.deepEqual(cola.pasos, []);
+  assert.deepEqual(presentar(conTruco), []);
+  assert.deepEqual(presentar(conQuiero), ['voz:1:{"tipo":"canto","canto":"quiero"}']);
+}
+
+test("Jugar reproduce la carta del asiento 1 y el Truco del asiento 2 una vez", () => {
+  comprobarAudioEnVivo(estado => partidaDe(vistaOnline(estado, 0), { version: 1 + estado.acciones.length }), pasosDeVueltas, 0);
+});
+
+for (const origen of ["humana", "exhibicion"] as const) {
+  test(`Mirar la mesa ${origen} reproduce la misma carta y el Truco del asiento 2 una vez`, () => {
+    comprobarAudioEnVivo(estado => mirar(estado, origen), pasosDelEspectador, null);
+  });
+}
