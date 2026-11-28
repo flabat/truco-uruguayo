@@ -517,11 +517,75 @@ test("espectador: la frase del pie es pública y se ve como voz del pie; nunca h
   assert.deepEqual(despues.voces, []);
 });
 
+test("Jugar y Mirar ubican en el mismo asiento las palabras públicas hasta la próxima carta", () => {
+  const publica = observadaDe();
+  const mesa = { ...mesaDe("2v2", 0), asientos: publica.asientos.map(a => ({ ...a, equipo: a.equipo as 0 | 1 })) };
+  const indicaciones = [{ emisor: 2, destinatario: 0, frase: "juga", carta: "labios-derecha", vuelta: 1, indiceAccion: 0 }] as const;
+  const partida = partidaDe(vistaDe(4, 0), { indicaciones });
+  const palabras = [{ asiento: 2, texto: "Ana, jugá el as bravo", indice: 0 }];
+  assert.deepEqual(mesaDeJugador(mesa, partida, enReposo).voces, palabras);
+  assert.deepEqual(mesaDeEspectador(observadaDe({ indicaciones: [...indicaciones] })).voces, palabras);
+  const acciones = [{ tipo: "carta", asiento: 0, carta: "copas-04" }] as const;
+  assert.deepEqual(mesaDeJugador(mesa, { ...partida, vista: { ...partida.vista, acciones } }, enReposo).voces, []);
+  assert.deepEqual(mesaDeEspectador(observadaDe({ indicaciones: [...indicaciones], acciones: [...acciones] })).voces, []);
+});
+
 test("espectador: el resumen dice quién ganó la mano o la partida", () => {
   const ganada = observadaDe({ resultado: { equipo: 1, tantos: 2, motivo: "vueltas" }, turnoDeCartas: null });
   assert.equal(mesaDeEspectador(ganada).estado.indicacion, "El equipo 2 ganó la mano.");
   const terminada = observadaDe({}, { estado: "terminada", puntos: [30, 21] });
   assert.deepEqual(mesaDeEspectador(terminada).estado, { titulo: "Partida terminada", indicacion: "Ganó el equipo 1." });
+});
+
+test("el cierre en Mirar y Jugar muestra los mismos cobros acreditados y sólo Jugar ofrece pruebas y reparto", () => {
+  const resultado = { equipo: 1, tantos: 3, motivo: "flor" } as const;
+  const cobros = [{ equipo: 1, tantos: 3, motivo: "flor" }] as const;
+  const resumenTantos = { totales: [0, 1], cobros: [{ ...cobros[0], tantos: 1, valor: 3 }] } as const;
+  const m = observadaDe({ resultado, cobros: [...cobros], resumenTantos }, {
+    estado: "terminada", puntos: [27, 30], cierreChico: { ganador: 1 },
+  });
+  const vista = vistaDe(4, 1, { resultado, cobros, resumenTantos,
+    pruebasDeTantos: [{ asiento: 1, motivo: "flor", total: 30, cartas: ["oros-01", "oros-05", "oros-04"] }] });
+  const jugador = mesaDeJugador(mesaDe("2v2", 1), partidaDe(vista, { ganadorPartida: 1,
+    puntos: [27, 30], contexto: { versionVista: 1, fase: "chico-terminado" } }), enReposo);
+  const visible = mesaDeEspectador(m);
+  assert.equal(visible.fin?.titulo, "El equipo 2 ganó el chico.");
+  assert.equal(visible.fin?.motivo, jugador.fin?.motivo);
+  assert.deepEqual(visible.fin?.cobros, [
+    { equipo: "Equipo 1", texto: "0 tantos" }, { equipo: "Equipo 2", texto: jugador.fin?.cobros[0].texto },
+  ]);
+  assert.match(visible.fin!.cobros[1].texto, /^\+1 tanto .*valor de la apuesta: 3 tantos/);
+  assert.deepEqual(datosDelEspectador(m, visible).cobrados, { titulo: "Tantos de esta mano", filas: visible.fin!.cobros });
+  assert.deepEqual(visible.fin?.pruebas, []);
+  assert.equal(visible.fin?.boton, undefined);
+  assert.equal(jugador.fin?.pruebas.length, 1);
+  assert.equal(jugador.fin?.boton, "Crear otra mesa");
+  assert.equal(mesaDeEspectador(m, { presentando: true }).fin, null);
+});
+
+test("el visor nombra a quien se va al mazo en parejas y espera un nuevo reparto sin botón", () => {
+  const acciones = [{ tipo: "mazo", asiento: 3 }] as const;
+  const resultado = { equipo: 0, tantos: 1, motivo: "mazo" } as const;
+  const m = observadaDe({ acciones: [...acciones], resultado });
+  const fin = mesaDeEspectador(m).fin!;
+  assert.equal(fin.titulo, "El equipo 1 ganó la mano.");
+  assert.equal(fin.motivo, "Compu se fue al mazo.");
+  assert.equal(fin.boton, undefined);
+  assert.equal(mesaDeEspectador(observadaDe({}, { manoNumero: 4 })).fin, null);
+  const vista = vistaDe(4, 0, { acciones, resultado });
+  assert.equal(mesaDeJugador(mesaDe("2v2", 0), partidaDe(vista), enReposo).fin?.motivo, "Beto se fue al mazo.");
+});
+
+test("el abandono da el chico al ganador del cierre aunque vaya perdiendo y la interrupción no declara ganador", () => {
+  const m = observadaDe({}, { estado: "terminada", puntos: [14, 3],
+    cierreChico: { ganador: 1, salida: { asiento: 0, motivo: "desconectada" } } });
+  const fin = mesaDeEspectador(m).fin!;
+  assert.equal(fin.titulo, "El equipo 2 ganó el chico.");
+  assert.equal(fin.motivo, "Ana se desconectó.");
+  assert.equal(fin.boton, undefined);
+  assert.equal(mesaDeEspectador({ ...m, cierreChico: undefined }).fin?.titulo, "Partida terminada");
+  assert.equal(mesaDeEspectador(observadaDe({ resultado: { motivo: "vueltas", tantos: 1, equipo: 0 } },
+    { estado: "interrumpida", origen: "exhibicion" })).fin, null);
 });
 
 test("espectador: se presentan las jugadas nuevas de la misma mano, el truco con su voz", () => {

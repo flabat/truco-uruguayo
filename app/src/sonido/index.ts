@@ -1,13 +1,14 @@
 // Sonido de la mesa: voces por asiento y efectos, con expo-audio.
 // La mesa (4d) llama a estas funciones; ver README.md en esta carpeta.
 import { Asset } from "expo-asset";
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import * as SecureStore from "expo-secure-store";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import type { Guardado } from "../ingreso/almacen.ts";
 import type { Efecto } from "./efectos.ts";
 import type { FraseVoz } from "./frases.ts";
+import { crearPista } from "./pista.ts";
 import { crearReproductor, type MotorAudio, type PistaAudio } from "./reproductor.ts";
 import { efectos, voces } from "./recursos.ts";
 
@@ -15,43 +16,6 @@ export type { Efecto } from "./efectos.ts";
 export type { CantoVoz, FraseVoz, MotivoTantos } from "./frases.ts";
 
 const esWeb = Platform.OS === "web";
-/** Si un clip no avisa que terminó, la cola del asiento sigue igual. */
-const esperaMaxima = 5000;
-
-function crearPista(): PistaAudio {
-  let reproductor: AudioPlayer | null = null;
-  let actual: number | null = null;
-  let terminar: (() => void) | null = null;
-  const cerrar = () => {
-    const f = terminar;
-    terminar = null;
-    f?.();
-  };
-  return {
-    reproducir(fuente, volumen) {
-      cerrar();
-      if (!reproductor) {
-        reproductor = createAudioPlayer(fuente);
-        reproductor.addListener("playbackStatusUpdate", estado => { if (estado.didJustFinish) cerrar(); });
-      } else if (actual !== fuente) {
-        reproductor.replace(fuente);
-      }
-      actual = fuente;
-      const p = reproductor;
-      p.volume = volumen;
-      return new Promise<void>(listo => {
-        const plazo = setTimeout(cerrar, esperaMaxima);
-        terminar = () => { clearTimeout(plazo); listo(); };
-        void p.seekTo(0).then(() => p.play(), () => p.play());
-      });
-    },
-    detener() {
-      reproductor?.pause();
-      cerrar();
-    },
-  };
-}
-
 const pistas = new Map<string, PistaAudio>();
 let modoListo: Promise<void> | null = null;
 
@@ -60,7 +24,7 @@ const motor: MotorAudio = {
     // Respeta el interruptor de silencio del iPhone y no corta la música de otra app.
     modoListo ??= setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers" }).catch(() => {});
     let pista = pistas.get(nombre);
-    if (!pista) pistas.set(nombre, (pista = crearPista()));
+    if (!pista) pistas.set(nombre, (pista = crearPista(fuente => createAudioPlayer(fuente))));
     return pista;
   },
   async precargar(fuentes) {
@@ -112,6 +76,8 @@ export function reproducirEfecto(nombre: Efecto, opciones?: { volumen?: number }
 export function precargarSonidos(asientos: readonly number[]): Promise<void> {
   return reproductor.precargar(asientos);
 }
+
+export const abrirAudioDeMesa = () => reproductor.abrirMesa();
 
 export const sonidoActivado = (): boolean => reproductor.activado();
 export const cambiarSonido = (activo: boolean): Promise<void> => reproductor.cambiar(activo);

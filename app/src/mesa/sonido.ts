@@ -1,28 +1,31 @@
-import type { Efecto } from "../sonido/efectos.ts";
-import type { FraseVoz } from "../sonido/frases.ts";
+import type { AudioDeMesa } from "../sonido/reproductor.ts";
+import type { EventosDeMesa } from "./eventos.ts";
 
-/**
- * Las voces y los efectos de la parte 4e (`app/src/sonido`), que `entrada.tsx` registra con
- * `registrarSonido`. Así la lógica de la mesa no importa `expo-audio` y se prueba con node. La 4e
- * respeta su propio interruptor de sonido, encola las frases de cada asiento e ignora un clip que falta.
- */
-export interface Sonido {
-  reproducirVoz(asiento: number, frase: FraseVoz): void;
-  reproducirEfecto(nombre: Efecto, opciones?: { volumen?: number }): void;
+interface ServicioSonido {
+  abrirMesa(): AudioDeMesa;
   precargar(asientos: readonly number[]): Promise<void>;
 }
 
-let registrado: Sonido | null = null;
+const silencioso: AudioDeMesa = {
+  reproducirVoz() {}, reproducirEfecto() {}, programarReparto: () => () => {}, cerrar() {},
+};
+let servicio: ServicioSonido | null = null;
+const salas = new WeakMap<EventosDeMesa, AudioDeMesa>();
 
-export function registrarSonido(s: Sonido | null) {
-  registrado = s;
+export function registrarSonido(s: ServicioSonido | null) {
+  servicio = s;
 }
 
-/** Sin sonido registrado no hace nada. */
-export const sonido: Sonido = {
-  reproducirVoz: (asiento, frase) => registrado?.reproducirVoz(asiento, frase),
-  reproducirEfecto: (nombre, opciones) => registrado?.reproducirEfecto(nombre, opciones),
-  precargar: async asientos => {
-    await registrado?.precargar(asientos).catch(() => {});
-  },
-};
+export function abrirSonido(eventos: EventosDeMesa) {
+  const canal = servicio?.abrirMesa() ?? silencioso;
+  salas.set(eventos, canal);
+  return canal;
+}
+
+export function sonidoDelReparto(eventos: EventosDeMesa, salidas: readonly number[]) {
+  return (salas.get(eventos) ?? silencioso).programarReparto(salidas);
+}
+
+export async function precargarVoces(asientos: readonly number[]) {
+  await servicio?.precargar(asientos).catch(() => {});
+}
