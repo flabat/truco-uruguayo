@@ -17,6 +17,7 @@ test("el salón identifica las modalidades de ambos contratos públicos", () => 
 });
 
 test("el salón compartido describe a los participantes", () => {
+  assert.deepEqual(nombreDeModo, { "1v1": "Duelo", "2v2": "Parejas", "3v3": "Tercetos" });
   assert.equal(participantesMesa({ origen: "exhibicion", humanos: 0, computadoras: 4 }), "Exhibición · Solo computadoras");
   assert.equal(participantesMesa({ origen: "humana", humanos: 1, computadoras: 3 }), "1 persona y 3 computadoras");
   assert.equal(participantesMesa({ origen: "humana", humanos: 2, computadoras: 1 }), "2 personas y 1 computadora");
@@ -51,7 +52,7 @@ test("1 contra 1 no lleva formato ni señas y respeta la visibilidad", () => {
   );
 });
 
-test("3 contra 3 nunca es pública y lleva señas al pie solo si el servidor las ofrece", () => {
+test("con un servidor anterior los tercetos siguen privados y llevan solo las señas ofrecidas", () => {
   assert.deepEqual(
     cuerpoDeMesaNueva({ modo: "3v3", meta: 50, publica: true, salonHabilitado: true, senasPie: ["2v2", "3v3"] }),
     { modo: "3v3", publica: false, formato: "triples", versionSenas: versionSenasPie },
@@ -60,6 +61,14 @@ test("3 contra 3 nunca es pública y lleva señas al pie solo si el servidor las
     cuerpoDeMesaNueva({ modo: "3v3", meta: 50, publica: false, salonHabilitado: true, senasPie: ["2v2"] }),
     { modo: "3v3", publica: false, formato: "triples" },
   );
+});
+
+test("los tercetos públicos requieren un alta habilitada y la elección explícita del creador", () => {
+  const pedido = { modo: "3v3" as const, meta: 26, salonHabilitado: true, tercetosPublicos: true, senasPie: ["3v3" as const], publica: true };
+  assert.deepEqual(cuerpoDeMesaNueva(pedido), { modo: "3v3", formato: "triples", meta: 26, versionSenas: versionSenasPie, publica: true });
+  assert.equal(cuerpoDeMesaNueva({ ...pedido, publica: false }).publica, false);
+  assert.equal(cuerpoDeMesaNueva({ ...pedido, tercetosPublicos: false }).publica, false);
+  assert.equal(cuerpoDeMesaNueva({ ...pedido, salonHabilitado: false }).publica, false);
 });
 
 test("3 contra 3 se ofrece solo con admisión", () => {

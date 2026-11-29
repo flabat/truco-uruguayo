@@ -1,9 +1,13 @@
 // Corre contra la API y PostgreSQL de check:stack. El vector de pico también se usa en los tests del motor.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import pg from "pg";
+import { crearRutasMesas } from "./mesas.ts";
 import { repartirTercetosDB } from "./partidas-tercetos.ts";
 import { iniciarReplayDB } from "./replay-db.ts";
+import { crearSalon } from "./salon.ts";
 
 const pico = JSON.parse(process.argv[2]);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -30,7 +34,7 @@ const detalle = id => salon + "/" + id + "?vista=2";
 const partidaDelAsiento = (id, asiento) => json(personas[asiento], "/mesas/" + id + "/partida");
 
 async function pedir(persona, ruta, datos, tag) {
-  return fetch("http://127.0.0.1:3001/api" + ruta, {
+  return fetch(ruta instanceof URL ? ruta : "http://127.0.0.1:3001/api" + ruta, {
     method: datos ? "POST" : "GET",
     headers: { Origin: process.env.WEB_ORIGIN, "Content-Type": "application/json", ...(persona && { Cookie: persona.cookie }),
       ...(tag && { "If-None-Match": tag }) },
@@ -56,13 +60,12 @@ async function mirar(ruta, persona = lector) {
   return { cuerpo, datos, tag };
 }
 
-// #483 instala el lector antes del alta pública. La prueba llena una mesa humana privada real y
-// habilita su publicación en la base descartable antes de escribir el primer evento de reparto.
-async function crear(alPie = false) {
-  const m = await json(personas[0], "/mesas", { modo: "3v3", meta: pico.meta, ...(alPie && { versionSenas: "senas-pie-v1" }) }, 201);
+async function crear({ publica, alPie = false } = {}) {
+  const m = await json(personas[0], "/mesas", { modo: "3v3", meta: pico.meta,
+    ...(publica !== undefined && { publica }), ...(alPie && { versionSenas: "senas-pie-v1" }) }, 201);
+  assert.equal(m.publica, publica ?? false);
   const token = new URL(m.invitacion).searchParams.get("invitacion");
   for (const a of asientos.slice(1)) await json(personas[a], "/invitaciones/" + token + "/unirse", {});
-  await pool.query("UPDATE juego.mesas SET publica=true WHERE id=$1", [m.id]);
   return m.id;
 }
 
@@ -124,8 +127,44 @@ async function comparar(id, reparto) {
   return { datos, jugadores };
 }
 
+async function probarPrivada() {
+  const id = await crear();
+  const p = await partidaDelAsiento(id, 0);
+  assert.equal(p.manoNumero, 1);
+  assert.equal(p.lance.tipo, "redondilla");
+  assert.ok(!(await mirar(salon + "?vista=2")).datos.mesas.some(m => m.id === id));
+  assert.equal((await pedir(lector, detalle(id), undefined, "*")).status, 404);
+  assert.equal((await pedir(personas[0], detalle(id))).status, 404);
+}
+
+async function probarAltasEnPausa(id) {
+  const web = new URL(process.env.WEB_ORIGIN);
+  const mesas = crearRutasMesas(pool, web, undefined, undefined, true, false);
+  const salas = crearSalon(pool, true, web);
+  const servidor = createServer((req, res) => {
+    const atender = req.url.startsWith("/api/salon/") ? salas : mesas;
+    atender(req, res).catch(error => res.destroy(error));
+  }).listen(0, "127.0.0.1");
+  await once(servidor, "listening");
+  const ruta = path => new URL("http://127.0.0.1:" + servidor.address().port + "/api" + path);
+  try {
+    const modalidades = await json(personas[0], ruta("/modalidades"));
+    assert.ok(modalidades.modos.includes("3v3") && !Object.hasOwn(modalidades, "tercetosPublicos"));
+    await json(personas[0], ruta("/mesas"), { modo: "3v3", publica: true }, 409);
+    await json(lector, ruta("/mesas"), { modo: "3v3", publica: true }, 403);
+    assert.equal((await json(personas[0], ruta("/mesas"), { modo: "3v3", publica: false }, 201)).publica, false);
+    const publicada = await mirar(detalle(id));
+    assert.ok((await mirar(ruta(salon + "?vista=2"))).datos.mesas.some(m => m.id === id));
+    assert.deepEqual(await mirar(ruta(detalle(id))), publicada);
+    assert.equal((await pedir(lector, ruta(detalle(id)), undefined, publicada.tag)).status, 304);
+  } finally {
+    await new Promise((resolve, reject) => servidor.close(error => error ? reject(error) : resolve()));
+  }
+}
+
 async function probarRedondilla() {
-  const id = await crear(true);
+  const id = await crear({ publica: true, alPie: true });
+  assert.ok(!(await mirar(salon + "?vista=2")).datos.mesas.some(m => m.id === id));
   assert.equal((await pedir(lector, detalle(id))).status, 404);
   await repartir(id, 1, 1, [0, 0], redondilla, true);
   const lista = await mirar(salon + "?vista=2");
@@ -142,7 +181,7 @@ async function probarRedondilla() {
   assert.equal((await pedir(lector, voz, {})).status, 503); // check:stack se levanta sin Discord.
   assert.equal((await pedir(null, detalle(id), undefined, "*")).status, 401);
   await json(lector, "/mesas/" + id + "/partida", undefined, 404);
-  await json(lector, "/mesas", { modo: "3v3" }, 403);
+  await probarAltasEnPausa(id);
   const palabra = await json(personas[4], "/mesas/" + id + "/indicaciones", {
     id: randomUUID(), version: 1, indicacion: { destinatario: 0, frase: "veni", vuelta: 1 },
   });
@@ -168,20 +207,35 @@ async function probarRedondilla() {
   assert.deepEqual(await mirar(detalle(id), personas[4]), anterior);
   assert.deepEqual(await mirar(salon + "?vista=2"), antesLista);
   assert.equal((await pedir(lector, detalle(id), undefined, anterior.tag)).status, 304);
+  assert.equal((await pedir(lector, detalle(id), {})).status, 405);
+  await json(lector, "/mesas/" + id + "/acciones", { id: randomUUID(), version: siguiente.version, accion: { tipo: "truco" } }, 404);
   assert.deepEqual(await huella(id), huellaAntes);
 
   await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now()-interval '6 minutes' WHERE id=$1", [id]);
-  assert.ok(!(await mirar(salon + "?vista=2")).datos.mesas.some(m => m.id === id));
+  const listaEnPausa = await mirar(salon + "?vista=2");
+  assert.ok(!listaEnPausa.datos.mesas.some(m => m.id === id));
   const pausa = await mirar(detalle(id));
   assert.deepEqual(pausa.datos.tablero, anterior.datos.tablero);
   assert.equal((await pedir(lector, detalle(id), undefined, pausa.tag)).status, 304);
   assert.equal((await pedir(lector, voz, {})).status, 404);
+  await jugar(id, siguiente.version, { asiento: 1, tipo: "carta", carta: "bastos-06" });
+  const reanudada = await pedir(lector, detalle(id), undefined, pausa.tag);
+  assert.equal(reanudada.status, 200);
+  const mesa = await reanudada.json();
+  assert.deepEqual(mesa.tablero.acciones.at(-1), { asiento: 1, tipo: "carta", carta: "bastos-06" });
+  assert.ok(Date.parse(mesa.ultimaActividad) > Date.parse(pausa.datos.ultimaActividad));
+  const listado = await pedir(lector, salon + "?vista=2", undefined, listaEnPausa.tag);
+  assert.equal(listado.status, 200);
+  assert.ok((await listado.json()).mesas.some(m => m.id === id && m.formato === "triples"));
   await pool.query("UPDATE juego.mesas SET publica=false WHERE id=$1", [id]);
-  assert.equal((await pedir(lector, detalle(id), undefined, pausa.tag)).status, 404);
+  assert.equal((await pedir(lector, detalle(id), undefined, reanudada.headers.get("etag"))).status, 404);
+  const trasRevocar = await pedir(lector, salon + "?vista=2", undefined, listado.headers.get("etag"));
+  assert.equal(trasRevocar.status, 200);
+  assert.ok(!(await trasRevocar.json()).mesas.some(m => m.id === id));
 }
 
 async function probarPico(ultimo) {
-  const id = await crear();
+  const id = await crear({ publica: true });
   const puntos = ultimo === 3 ? [12, 1] : pico.puntosInicio;
   // El reparto previo rota el dador y su retiro acredita el tanto que abre este vector.
   await repartir(id, 1, 1, [puntos[0], puntos[1] - 1], { ...redondilla, dador: 3, mano: 4 });
@@ -242,6 +296,11 @@ async function probarPico(ultimo) {
 const { rows: [permiso] } = await pool.query("SELECT audiencia, jugadores FROM juego.funciones WHERE clave='tercetos'");
 try {
   await pool.query("UPDATE juego.funciones SET audiencia='seleccionados', jugadores=$1 WHERE clave='tercetos'", [asientos.map(a => personas[a].id)]);
+  assert.equal((await json(personas[0], "/modalidades")).tercetosPublicos, true);
+  assert.ok(!Object.hasOwn(await json(lector, "/modalidades"), "tercetosPublicos"));
+  await json(lector, "/mesas", { modo: "3v3" }, 403);
+  await json(lector, "/mesas", { modo: "3v3", publica: true }, 403);
+  await probarPrivada();
   await probarRedondilla();
   for (const ultimo of [1, 2, 3]) await probarPico(ultimo);
   console.log("Salón de tercetos: seis asientos, privacidad, lecturas condicionales, redondilla y cierres en los tres duelos verificados.");

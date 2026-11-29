@@ -120,6 +120,8 @@ async function verificarPublicaciones(persona) {
 try {
   const [ana, bruno, clara, diego, eva] = await Promise.all([1,2,3,4,5].map(jugador));
   if (process.argv[2] === "reinicio") {
+    assert.equal((await llamar(ana, "GET", "/api/modalidades")).datos.tercetosPublicos, undefined);
+    assert.equal((await llamar(ana, "POST", "/api/mesas", { modo: "3v3", publica: true })).estado, 409);
     const mesa = (await pool.query("SELECT id FROM juego.mesas WHERE creador=$1 AND modo='2v2' ORDER BY id", [ana.id])).rows;
     assert.ok(mesa.length >= 1);
     for (const { id } of mesa) {
@@ -143,6 +145,8 @@ try {
     for (const id of [publica.id, privada.id]) assert.ok(propias.some(m => m.id === id), "con el salón cerrado se puede retomar " + id);
     console.log("Salón cerrado aun con ETag. Se conservaron las mesas, las invitaciones y la creación privada.");
   } else {
+    assert.equal((await llamar(null, "GET", "/api/modalidades")).datos.tercetosPublicos, undefined);
+    assert.equal((await llamar(ana, "GET", "/api/modalidades")).datos.tercetosPublicos, true);
     assert.equal((await llamar(null, "GET", "/api/mis-mesas")).estado, 401);
     assert.deepEqual(await misMesas(ana), []);
     assert.equal((await llamar(null, "POST", "/api/mesas", {modo:"2v2"})).estado, 401);
@@ -153,9 +157,11 @@ try {
     for (const meta of [0, 25, 1.5, "50", null, 2147483648]) {
       assert.equal((await llamar(ana, "POST", "/api/mesas", {modo: "2v2", meta})).estado, 400);
     }
-    for (const datos of [{ modo: "3v3", publica: true }, { modo: "2v2", publica: "false" }, { modo: "1v1", publica: null }]) {
+    for (const datos of [{ modo: "2v2", publica: "false" }, { modo: "1v1", publica: null }]) {
       assert.equal((await llamar(ana, "POST", "/api/mesas", datos)).estado, 400);
     }
+    const seisPublica = await crear(bruno, "3v3", 26, true);
+    assert.equal((await llamar(ana, "GET", invitacion(seisPublica).replace(/\/unirse$/, ""))).datos.publica, true);
     const seis = await crear(ana, "3v3");
     assert.equal(seis.formato, "triples");
     assert.deepEqual(seis.asientos.map(a => a.equipo), [0,1,0,1,0,1]);

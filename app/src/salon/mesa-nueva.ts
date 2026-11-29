@@ -11,12 +11,16 @@ export function modalidadesOfrecidas(modos: Modo[]): Modo[] {
   return orden.filter(modo => modo !== "3v3" || modos.includes("3v3"));
 }
 
-export function cuerpoDeMesaNueva({ modo, meta, publica, salonHabilitado, senasPie }: {
-  modo: Modo; meta: number; publica: boolean; salonHabilitado: boolean; senasPie: Modo[];
+export function admiteMesaPublica(modo: Modo, salonHabilitado: boolean, tercetosPublicos = false) {
+  return salonHabilitado && (modo !== "3v3" || tercetosPublicos);
+}
+
+export function cuerpoDeMesaNueva({ modo, meta, publica, salonHabilitado, tercetosPublicos, senasPie }: {
+  modo: Modo; meta: number; publica: boolean; salonHabilitado: boolean; tercetosPublicos?: boolean; senasPie: Modo[];
 }): Record<string, unknown> {
   return {
     modo,
-    publica: salonHabilitado && modo !== "3v3" && publica,
+    publica: publica && admiteMesaPublica(modo, salonHabilitado, tercetosPublicos),
     ...(meta !== metaPorModalidad[modo] && { meta }),
     ...(modo === "2v2" && { formato: "pairs-private-senas", versionSenas: versionSenasPie }),
     ...(modo === "3v3" && { formato: "triples", ...(senasPie.includes("3v3") && { versionSenas: versionSenasPie }) }),

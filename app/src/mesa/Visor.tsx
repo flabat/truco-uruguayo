@@ -28,7 +28,7 @@ const acciones: AccionesMesa = {
 /** Mirar una mesa del salón con la misma mesa del jugador, sin mano, sin Cantos y sin señas. */
 export function Visor({ id }: { id: string }) {
   const ruta = "/api/salon/mesas/" + encodeURIComponent(id);
-  const consulta = useConsulta<MesaObservada>(ruta, 2000);
+  const consulta = useConsulta<MesaObservada>(ruta + "?vista=2", 2000);
   const visible = useMesaVisible();
   if (!visible) return null;
   // Al suspender conservamos la lectura condicional; sus pasos pendientes dejan de pertenecer a la pantalla.
@@ -69,7 +69,7 @@ function PresentacionDelVisor({ ruta, consulta }: {
   const extra = {
     mano: <HojaMano datos={hojas} />,
     tantos: <HojaTantos datos={hojas} />,
-    voz: <HojaVoz ruta={ruta} disponible={datos.vozDisponible === true} espectador exhibicion={datos.origen === "exhibicion"} />,
+    voz: <HojaVoz rutaVoz={ruta + "/voz?vista=2"} disponible={datos.vozDisponible === true} espectador exhibicion={datos.origen === "exhibicion"} />,
     mas: (
       <HojaMas versionReglas={datos.versionReglas} politica={datos.politica} nombreModelo={datos.edicionModelo?.nombre}
         preferencias={preferencias} cambiar={cambiar} reducirMovimiento={reducirMovimiento} salir={volverAlSalon} />

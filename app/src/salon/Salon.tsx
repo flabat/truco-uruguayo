@@ -1,4 +1,4 @@
-import { nombreDeModo, participantesMesa, type ResumenMesa } from "@eltruco/cliente/salon.ts";
+import { nombreDeModo, participantesMesa, type DirectorioSalonV2 } from "@eltruco/cliente/salon.ts";
 import { router, type Href } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
@@ -54,7 +54,8 @@ export function Salon({ jugador }: { jugador: Jugador }) {
   // Comparar las fechas de actividad con el reloj del servidor, incluso si el teléfono está desajustado.
   const desfase = useRef(0);
   const sincronizar = useCallback((fecha: number) => { desfase.current = fecha - Date.now(); }, []);
-  const { datos, estado, reintentar } = useConsulta<{ mesas: ResumenMesa[] }>(habilitado ? "/api/salon/mesas" : null, 15_000, sincronizar);
+  const { datos, estado, reintentar } = useConsulta<Pick<DirectorioSalonV2, "mesas">>(
+    habilitado ? "/api/salon/mesas?vista=2" : null, 15_000, sincronizar);
   useEffect(() => {
     if (estado === "sin-sesion") recargarSesion();
   }, [estado, recargarSesion]);

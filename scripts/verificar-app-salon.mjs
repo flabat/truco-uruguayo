@@ -5,6 +5,7 @@
 // Además, lo que la app suma para no perder nada de la pantalla anterior (#403): ?crear=1, los conteos de
 // /eventos/, el aviso de la comunidad, el enlace a «Mis partidas» y el aviso sin red.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
@@ -14,7 +15,8 @@ import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
 import { probarAbandonoDesdeElSalon } from "./probar-abandono-salon.mjs";
 import { probarSalonEnVivo } from "./probar-salon-en-vivo.mjs";
 
-const web = process.argv[2];
+const [web, proyecto] = process.argv.slice(2);
+assert.match(proyecto ?? "", /^truco-check-\d+-\d+$/, "Se necesita el stack descartable para la comprobación de inactividad.");
 const browser = await chromium.launch();
 const espera = { timeout: 25_000 };
 const boton = (p, name) => p.getByRole("button", { name, exact: true });
@@ -94,8 +96,9 @@ async function probarParejas() {
   await expect(eva.getByText("Faltan 3 jugadores para repartir.")).toBeVisible();
   await expect(eva.getByText(/^Señas automáticas al pie/)).toBeVisible();
   const enlace = await eva.getByRole("textbox", { name: "Enlace de invitación" }).inputValue();
-  assert.match(enlace, new RegExp(`^${web}/jugar/\\?invitacion=[A-Za-z0-9_-]+$`));
-  assert.equal(new URL(enlace).searchParams.get("invitacion"), new URL(mesa.invitacion).searchParams.get("invitacion"));
+  const invitacion = new URL(mesa.invitacion).searchParams.get("invitacion");
+  assert.match(invitacion ?? "", /^[A-Za-z0-9_-]+$/);
+  assert.equal(enlace, `${web}/jugar/?invitacion=${invitacion}`);
 
   // Eva y Diego quedan en el mismo equipo. Así controlamos toda respuesta a una
   // apuesta al resto y el chico sigue abierto para probar que se puede retomar.
@@ -213,11 +216,11 @@ async function probarVencimiento(viewport) {
     await p.clock.pauseAt(telefono + 1000);
     const id = "67f1da44-f8ea-405e-b5a1-43448defb2d2";
     let lecturas = 0;
-    await p.route("**/api/salon/mesas", r => {
+    await p.route(url => url.pathname === "/api/salon/mesas" && url.searchParams.get("vista") === "2", r => {
       lecturas++;
       const ahora = servidor + (lecturas > 1 ? 15_000 : 0);
       const fecha = lecturas > 1 ? ahora : servidor - 55_000;
-      return r.fulfill({ headers: { Date: new Date(ahora).toUTCString() }, json: { mesas: [{
+      return r.fulfill({ headers: { Date: new Date(ahora).toUTCString() }, json: { versionVista: 2, mesas: [{
         id, modo: "2v2", formato: "pairs-private-senas", origen: "exhibicion",
         humanos: 0, computadoras: 4, manoNumero: 1, puntos: [0,0], meta: 20,
         ultimaActividad: new Date(fecha).toISOString(),
@@ -242,6 +245,131 @@ async function probarVencimiento(viewport) {
     assert.equal(lecturas, 2, "la nueva actividad se descubrió en el siguiente sondeo");
   } finally {
     await p.context().close();
+  }
+}
+
+async function capturaTercetos(p, nombre) {
+  const medidas = process.env.TRUCO_MEDICIONES;
+  const dir = process.env.CAPTURAS_MESA || (medidas && join(medidas, "capturas-tercetos"));
+  if (!dir) return;
+  await mkdir(dir, { recursive: true });
+  await p.screenshot({ path: join(dir, nombre + ".png") });
+}
+
+/** Sólo se envejece la fila creada por esta prueba en el stack descartable. */
+function sqlDeMesa(id, consulta) {
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  return execFileSync("docker", ["compose", "--project-name", proyecto, "exec", "-T", "db", "psql", "-XqAt",
+    "-v", "ON_ERROR_STOP=1", "-v", "mesa=" + id, "-U", "truco", "-d", "truco", "-f", "-"],
+    { encoding: "utf8", input: consulta }).trim();
+}
+
+async function probarTercetosPublicos() {
+  const creadora = await pagina({ width: 1280, height: 800 });
+  const lectora = await pagina({ width: 360, height: 760 });
+  const jugadores = [];
+  const funcion = "/api/gestion/funciones/tercetos";
+  const headers = { Origin: new URL(web).origin };
+  async function audiencia(valor, ids) {
+    const { version } = await api(creadora, funcion);
+    const r = await creadora.request.put(funcion, { headers, data: { audiencia: valor, jugadores: ids, version } });
+    assert.equal(r.status(), 200, await r.text());
+  }
+  let original;
+  try {
+    for (const [p, usuario] of [[creadora, "ana"], [lectora, "clara"]]) {
+      await p.goto("/jugar/");
+      await ingresar(p, usuario);
+      await expect(titulo(p, "Mesas en juego")).toBeVisible(espera);
+    }
+    // Cinco personas y una computadora: siempre hay un turno humano y no dependemos de qué cartas salieron.
+    for (const usuario of ["bruno", "diego", "eva", "luis"]) {
+      const c = await browser.newContext({ baseURL: web });
+      jugadores.push(c);
+      assert.equal((await c.request.post("/api/auth/dev", { headers, data: { usuario } })).status(), 200);
+    }
+    original = await api(creadora, funcion);
+    const habilitados = await Promise.all([creadora, ...jugadores].map(p => api(p, "/api/jugador")));
+    await audiencia("seleccionados", habilitados.map(j => j.id));
+    assert.ok((await api(creadora, "/api/modalidades")).tercetosPublicos);
+    assert.ok(!(await api(lectora, "/api/modalidades")).modos.includes("3v3"));
+
+    async function crear(publica) {
+      await creadora.goto("/jugar/crear");
+      await creadora.getByRole("radio", { name: /^3 contra 3/ }).click();
+      const casilla = creadora.getByRole("checkbox", { name: "Mostrar en el salón" });
+      await expect(casilla).not.toBeChecked();
+      if (publica) {
+        await casilla.check();
+        await expect(casilla).toBeChecked();
+        await capturaTercetos(creadora, "tercetos-crear-publica-1280");
+      }
+      await boton(creadora, "Crear mesa").click();
+      await creadora.waitForURL(new RegExp(`/jugar/sala/${uuid}\\?nueva=1$`), espera);
+      const id = idDeLaRuta(creadora, "/jugar/sala/");
+      const mesa = await api(creadora, "/api/mesas/" + id);
+      assert.equal(mesa.publica, publica);
+      assert.equal(mesa.modo, "3v3");
+      const invitacion = new URL(mesa.invitacion).searchParams.get("invitacion");
+      for (const j of jugadores) {
+        const r = await j.request.post("/api/invitaciones/" + invitacion + "/unirse", { headers, data: {} });
+        assert.equal(r.status(), 200, await r.text());
+      }
+      await boton(creadora, "Agregar computadora al asiento 6").click();
+      await creadora.waitForURL("/jugar/mesa?id=" + id, espera);
+      await expect(creadora.getByTestId("mesa")).toBeVisible(espera);
+      return id;
+    }
+
+    const privada = await crear(false);
+    const publica = await crear(true);
+    const prop = await api(lectora, "/api/mis-mesas");
+    await lectora.goto("/jugar/");
+    const fila = lectora.getByTestId("mesa-" + publica);
+    await expect(fila).toBeVisible(espera);
+    await expect(fila).toContainText("Tercetos");
+    await expect(fila).toContainText("5 personas y 1 computadora");
+    await expect(lectora.getByTestId("mesa-" + privada)).toHaveCount(0);
+    await fila.scrollIntoViewIfNeeded();
+    await capturaTercetos(lectora, "tercetos-salon-360");
+    await fila.getByRole("button", { name: /^Mirar partida \d+, Tercetos,/ }).click();
+
+    async function comprobarVisor(p) {
+      await p.waitForURL("/jugar/mirar/" + publica, espera);
+      await expect(p.getByText("👁 Mirando", { exact: true })).toBeVisible(espera);
+      await expect(p.getByTestId("etiqueta-lance")).toContainText("Redondilla", espera);
+      for (let i = 1; i <= 6; i++) {
+        const nombre = (i === 6 ? "Computadora " : "Jugador ") + i;
+        await expect(p.getByLabel(new RegExp("^" + nombre + ", Equipo "))).toBeVisible(espera);
+      }
+      await expect(p.locator('[data-testid^="carta-"]')).toHaveCount(0);
+      await expect(boton(p, "Cantos")).toHaveCount(0);
+    }
+    await comprobarVisor(lectora);
+    await capturaTercetos(lectora, "tercetos-mirar-360");
+    const comoLectora = await creadora.context().newPage();
+    await comoLectora.goto("/jugar/?mirar=" + publica);
+    await comprobarVisor(comoLectora);
+    await capturaTercetos(comoLectora, "tercetos-mirar-1280");
+    await comoLectora.close();
+
+    // La computadora puede actuar al comenzar. Esperar su confirmación antes de tocar el reloj de la mesa.
+    await expect.poll(() => sqlDeMesa(publica, "SELECT count(*) FROM juego.turnos_bot WHERE mesa=:'mesa';"), espera).toBe("0");
+    assert.equal(sqlDeMesa(publica, "UPDATE juego.mesas SET ultimo_hecho_publico=now()-interval '6 minutes' WHERE id=:'mesa' RETURNING id;"), publica);
+    await lectora.goto("/jugar/");
+    await expect(titulo(lectora, "Mesas en juego")).toBeVisible(espera);
+    assert.ok(!(await api(lectora, "/api/salon/mesas?vista=2")).mesas.some(m => m.id === publica));
+    await expect(fila).toHaveCount(0);
+    await lectora.goto("/jugar/?mirar=" + publica);
+    await comprobarVisor(lectora);
+    assert.equal((await lectora.request.get("/api/mesas/" + publica)).status(), 404);
+    assert.deepEqual((await api(lectora, "/api/mis-mesas")).mesas.map(m => m.id), prop.mesas.map(m => m.id));
+    await lectora.goto("/jugar/?mirar=" + privada);
+    await expect(lectora.getByText("Esta mesa no está disponible para mirar.", { exact: true })).toBeVisible(espera);
+    await expect(lectora.getByTestId("mesa")).toHaveCount(0);
+  } finally {
+    if (original) await audiencia(original.audiencia, original.jugadores.map(j => j.id));
+    await Promise.all([creadora.context(), lectora.context(), ...jugadores].map(c => c.close()));
   }
 }
 
@@ -455,6 +583,7 @@ try {
   await probarCambioDeCuentaEntrePestanas(duelo);
   await probarVencimiento({ width: 360, height: 760 });
   await probarVencimiento({ width: 1280, height: 800 });
+  await probarTercetosPublicos();
   console.log("App web verificada en /jugar/ · salón, crear mesa con señas al pie, invitación, mirar, volver a la mesa, enlaces viejos, precarga de cartas, ?crear=1, conteos, comunidad y aviso sin red.");
 } finally {
   await browser.close();

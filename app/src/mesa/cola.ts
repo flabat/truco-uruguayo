@@ -1,12 +1,14 @@
 import type { Partida, PartidaTercetos } from "@eltruco/cliente/cliente.ts";
 import { canto } from "@eltruco/cliente/cantos.ts";
+import { recorridoContinuo, tieneLosDuelosAnteriores } from "@eltruco/cliente/recorrido-tercetos.ts";
+import { repartoDelAsiento } from "@eltruco/cliente/presentacion-tercetos.ts";
 import { continuaLance } from "@eltruco/cliente/pasos-de-lance.ts";
 import { entreCartas, vueltaCompleta, type Paso, type PasosNuevos } from "@eltruco/cliente/secuencia-de-mesa.ts";
 import { vozDeIndicacion, type Nombre } from "@eltruco/cliente/textos.ts";
 import { vocesEnAccion, type Voz } from "@eltruco/cliente/voces.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import { textoDeIndicacion, type FrasePie } from "@eltruco/motor/senas-pie.ts";
-import { ganadorDelChicoObservado, type ObservadaVersionada } from "./modelo.ts";
+import { ganadorDelChicoObservado, repartoDelVisor, type ObservadaVersionada } from "./modelo.ts";
 import { duracionDelReparto } from "./movimiento.ts";
 
 export const entreCartasLiviano = 250;
@@ -118,11 +120,16 @@ function paraEventos(partida: EntradaDeMesa): Mostrada {
   const { dador, acciones, vueltas, cobros, indicaciones, resultado, indiceCobroLateral } = mesa.tablero;
   return {
     manoNumero: mesa.manoNumero,
-    lance: { tipo: "simple", duelo: null },
+    lance: mesa.formato === "triples" ? mesa.lance : { tipo: "simple", duelo: null },
     vista: { dador, acciones, vueltas, cobros, resultado, indiceCobroLateral, equipoPorAsiento: mesa.asientos.map(a => a.equipo) },
     indicaciones,
     ganadorPartida: ganadorDelChicoObservado(mesa),
   };
+}
+
+function repartoDe(p: EntradaDeMesa) {
+  if ("mesa" in p) return p.mesa.formato === "triples" ? repartoDelVisor(p.mesa) : undefined;
+  return p.formato === "triples" ? repartoDelAsiento(p) : undefined;
 }
 
 /** Compara las lecturas autorizadas, antes de construir o consumir los pasos intermedios. */
@@ -132,9 +139,13 @@ function compararLecturas(anterior: EntradaDeMesa, actual: EntradaDeMesa): "cont
       || (actual.mesa.estado === "interrumpida" && anterior.mesa.estado !== "interrumpida"))) return "salto";
   const a = paraEventos(anterior);
   const b = paraEventos(actual);
+  const repartoA = repartoDe(anterior), repartoB = repartoDe(actual);
+  if (!!repartoA !== !!repartoB) return "salto";
   if (a.manoNumero !== b.manoNumero) {
-    return b.manoNumero === a.manoNumero + 1 && a.vista.resultado != null && a.ganadorPartida == null ? "continua" : "salto";
+    return b.manoNumero === a.manoNumero + 1 && a.vista.resultado != null && a.ganadorPartida == null
+      && (!repartoB || tieneLosDuelosAnteriores(repartoB)) ? "continua" : "salto";
   }
+  if (repartoA && repartoB && !recorridoContinuo(repartoA, repartoB)) return "salto";
   const previo = { ...a.vista, indicaciones: a.indicaciones };
   if (a.lance.tipo === b.lance.tipo && a.lance.duelo === b.lance.duelo) {
     if (!continuaLance(previo, { ...b.vista, indicaciones: b.indicaciones })) return "salto";
@@ -152,10 +163,7 @@ function compararLecturas(anterior: EntradaDeMesa, actual: EntradaDeMesa): "cont
         && cobrosNuevos(a.vista.cobros, b.vista.cobros).length === 0) return "anterior";
     return "continua";
   }
-  if ("mesa" in actual || actual.formato !== "triples" || a.lance.duelo == null || b.lance.duelo == null
-      || a.lance.duelo >= b.lance.duelo) return "salto";
-  const archivo = actual.historialLances.find(l => l.duelo === a.lance.duelo);
-  return archivo && continuaLance(previo, archivo) ? "continua" : "salto";
+  return repartoA && repartoB ? "continua" : "salto";
 }
 
 function mismaPosicion(anterior: EntradaDeMesa, actual: EntradaDeMesa) {
@@ -163,7 +171,8 @@ function mismaPosicion(anterior: EntradaDeMesa, actual: EntradaDeMesa) {
       || anterior.indicaciones?.length !== actual.indicaciones?.length) return false;
   if ("mesa" in anterior && "mesa" in actual) {
     const a = anterior.mesa, b = actual.mesa;
-    return a.estado === b.estado && a.puntos[0] === b.puntos[0] && a.puntos[1] === b.puntos[1]
+    return (a.formato !== "triples" || b.formato === "triples" && a.lance.duelo === b.lance.duelo)
+      && a.estado === b.estado && a.puntos[0] === b.puntos[0] && a.puntos[1] === b.puntos[1]
       && a.tablero.cobros.length === b.tablero.cobros.length && !!a.tablero.resultado === !!b.tablero.resultado;
   }
   return !("mesa" in anterior) && !("mesa" in actual) && anterior.ganadorPartida === actual.ganadorPartida;
