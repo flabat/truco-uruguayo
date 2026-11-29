@@ -4,8 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Umbrales de "aguanta". Un jugador nota una jugada lenta pasado un segundo, y la espera de la computadora
-// pasado unos segundos. El respaldo de la inferencia juega peor: más de 1 % ya cambia la partida.
-export const umbrales = { jugadaP95: 1000, esperaP95: 5000, espectadorP95: 1000, respaldo: 0.01, errores: 0.001, memoriaLibre: 0.1 };
+// pasado dos segundos: con 400 mesas el p95 llegó a 4,8 s y el ritmo por mesa cayó a la mitad (#526). El respaldo de la inferencia juega peor: más de 1 % ya cambia la partida.
+export const umbrales = { jugadaP95: 1000, esperaP95: 2000, espectadorP95: 1000, respaldo: 0.01, errores: 0.001, memoriaLibre: 0.1 };
 
 const bytes = texto => {
   const m = /([\d.]+)\s*([KMGT]?i?B)/.exec(texto);
