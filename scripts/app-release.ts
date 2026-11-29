@@ -2,12 +2,13 @@
 // app.json, el entorno contra https://eltru.co, `expo prebuild --clean` y la clave de subida de Android.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ClaveDeSubida, escribirPropiedades, huellaDeKeytool, leerPropiedades, rutasDeFirma } from "./app-instalar-opciones.ts";
 import { type Plataforma, URL_VPS } from "./app-nativo-opciones.ts";
+import type { PerfilDeAprovisionamiento } from "./app-subir-opciones.ts";
 import { type Aviso, correr, entornoUtf8, salida } from "./app-dispositivos.ts";
 import { numeroDeBuild } from "../app/app.config.ts";
 
@@ -50,6 +51,30 @@ export function comprobarBuildIos(app: DatosApp) {
   let enPlist: string | undefined;
   try { enPlist = salida("plutil", ["-extract", "CFBundleVersion", "raw", join(dirApp, "ios", proyectoIos(), "Info.plist")]); } catch {}
   if (enPlist !== String(app.build)) throw new Error(`Info.plist quedó con el build ${enPlist ?? "(ninguno)"} en vez de ${app.build}.`);
+}
+
+/**
+ * Las claves que revisa `problemasDelPerfil` del perfil de aprovisionamiento que Xcode metió en el .ipa. Se leen una
+ * por una con `plutil -extract`: el perfil entero no pasa a JSON porque tiene fechas y datos binarios.
+ */
+export function perfilDelIpa(ipa: string, proyecto: string): PerfilDeAprovisionamiento {
+  const dir = mkdtempSync(join(tmpdir(), "truco-ipa-"));
+  try {
+    execFileSync("unzip", ["-q", "-o", ipa, `Payload/${proyecto}.app/embedded.mobileprovision`, "-d", dir], { stdio: "ignore" });
+    const plist = join(dir, "perfil.plist");
+    execFileSync("security", ["cms", "-D", "-i", join(dir, "Payload", `${proyecto}.app`, "embedded.mobileprovision"), "-o", plist], { stdio: "ignore" });
+    const leer = (clave: string) => {
+      try { return JSON.parse(salida("plutil", ["-extract", clave, "json", "-o", "-", plist])); } catch { return undefined; }
+    };
+    let nombre: string | undefined;
+    try { nombre = salida("plutil", ["-extract", "Name", "raw", "-o", "-", plist]); } catch {}
+    return {
+      Name: nombre, TeamIdentifier: leer("TeamIdentifier"), ProvisionedDevices: leer("ProvisionedDevices"),
+      ProvisionsAllDevices: leer("ProvisionsAllDevices"), Entitlements: leer("Entitlements"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // --- Clave de subida de Android ---

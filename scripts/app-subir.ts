@@ -3,17 +3,16 @@
 // sube el build a App Store Connect con la cuenta de Apple de Xcode, o con --prueba deja el .ipa y revisa su perfil.
 // Android: `gradlew app:bundleRelease` firmado con la clave de subida de app:instalar; el .aab se carga en Play Console.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { entornoDeFirma, huellaDeKeytool } from "./app-instalar-opciones.ts";
 import {
-  autenticacionXcodebuild, carpetaIos, type ClaveAppStoreConnect, leerArgumentos, leerClaveAppStoreConnect, rutasDeAppStoreConnect, motivoParaNoSubir, nombreDelAab, type OpcionesSubir, opcionesDeExportacion, type PerfilDeAprovisionamiento,
-  problemasDelPerfil, USO,
+  autenticacionXcodebuild, carpetaIos, type ClaveAppStoreConnect, leerArgumentos, leerClaveAppStoreConnect, rutasDeAppStoreConnect, motivoParaNoSubir, nombreDelAab, type OpcionesSubir, opcionesDeExportacion, problemasDelPerfil, USO,
 } from "./app-subir-opciones.ts";
 import { correr, salida } from "./app-dispositivos.ts";
 import {
-  cache, comprobarBuildIos, config, type DatosApp, datosApp, dirApp, entornoRelease, firmaAndroid, keytool, proyectoIos, raiz, regenerar, URL_VPS,
+  cache, comprobarBuildIos, config, type DatosApp, datosApp, dirApp, entornoRelease, firmaAndroid, keytool, perfilDelIpa, proyectoIos, raiz,
+  regenerar, URL_VPS,
 } from "./app-release.ts";
 
 const inicio = performance.now();
@@ -40,20 +39,6 @@ function claveAppStoreConnect(): ClaveAppStoreConnect | undefined {
   const clave = leerClaveAppStoreConnect(readFileSync(rutas.propiedades, "utf8"), config);
   if (!existsSync(clave.ruta)) throw new Error(`Falta ${clave.ruta}, la clave .p8 que nombra ${rutas.propiedades}.`);
   return clave;
-}
-
-/** El perfil de aprovisionamiento que Xcode metió en el .ipa, como JSON. */
-function perfilDelIpa(ipa: string, proyecto: string): PerfilDeAprovisionamiento {
-  const dir = mkdtempSync(join(tmpdir(), "truco-ipa-"));
-  try {
-    execFileSync("unzip", ["-q", "-o", ipa, `Payload/${proyecto}.app/embedded.mobileprovision`, "-d", dir], { stdio: "ignore" });
-    const firmado = join(dir, "Payload", `${proyecto}.app`, "embedded.mobileprovision");
-    const plist = join(dir, "perfil.plist");
-    execFileSync("security", ["cms", "-D", "-i", firmado, "-o", plist], { stdio: "ignore" });
-    return JSON.parse(salida("plutil", ["-convert", "json", "-o", "-", plist])) as PerfilDeAprovisionamiento;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 }
 
 async function ios(opciones: OpcionesSubir, app: DatosApp) {
