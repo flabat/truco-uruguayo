@@ -68,9 +68,15 @@ async function ios(opciones: OpcionesSubir, app: DatosApp) {
   decir(opciones.prueba
     ? "Firmo para App Store Connect y exporto el .ipa, sin subirlo."
     : "Firmo para App Store Connect y subo el build con la cuenta de Apple de Xcode.");
-  await correr("xcodebuild", [
-    "-exportArchive", "-archivePath", archivo, "-exportPath", exportado, "-exportOptionsPlist", opcionesPlist, "-allowProvisioningUpdates",
-  ], { cwd: dirApp, env });
+  try {
+    await correr("xcodebuild", [
+      "-exportArchive", "-archivePath", archivo, "-exportPath", exportado, "-exportOptionsPlist", opcionesPlist, "-allowProvisioningUpdates",
+    ], { cwd: dirApp, env });
+  } catch (e) {
+    throw new Error(`${(e as Error).message}. Si xcodebuild dijo «No Accounts», agregá la cuenta de Apple del equipo ${app.equipo} `
+      + "en Xcode › Settings › Accounts: sin ella Xcode no puede crear el certificado Apple Distribution ni el perfil de App Store. "
+      + `El archivo ya compilado queda en ${archivo}.`);
+  }
 
   if (!opciones.prueba) {
     decir(`Subido El Truco ${app.version} (${app.build}). App Store Connect lo procesa en unos minutos; después aparece en TestFlight.`);
