@@ -14,12 +14,13 @@ export VOZ_PROPIA_HABILITADA=1
 finalizar() {
   local estado=$?
   docker rm -f "$project-asiento-0" "$project-asiento-1" >/dev/null 2>&1 || true
-  rm -f "$override"
   if [[ $estado == 0 ]]; then
-    "${compose[@]}" down --volumes --rmi local >/dev/null 2>&1
+    "${compose[@]}" down --volumes --rmi local >/dev/null 2>&1 || echo "No se pudo bajar $project." >&2
+    rm -f "$override"
   else
-    echo "Se conservó el proyecto descartable $project para revisarlo." >&2
+    echo "Se conservó el proyecto descartable $project para revisarlo (override en $override)." >&2
   fi
+  exit "$estado"
 }
 trap finalizar EXIT
 "${compose[@]}" up --detach --wait --build db voz api
