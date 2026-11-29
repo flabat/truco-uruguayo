@@ -16,6 +16,7 @@ import { repartida, tras } from "../tests/unit/fixtures/audio-publico.ts";
 import { florAlMazo } from "../tests/fixtures/duelo-mazo.ts";
 import { reparto as repartoConFlores } from "../tests/fixtures/flor-querida.ts";
 import { mesaDe } from "../tests/unit/fixtures/app-mesa.ts";
+import { probarRespuestasCantos } from "./probar-respuestas-cantos.mjs";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
 
 const web = process.argv[2];
@@ -1078,6 +1079,7 @@ async function probarPrivacidad() {
 }
 
 const todos = {
+  probarRespuestasCantos: () => probarRespuestasCantos(pagina),
   probarDueloConComputadora, probarEnvido, probarFlorAlMazo, probarParejasConPie, probarPrivacidad, probarTercetos, probarEspectador, probarAudioDelVisor, probarAvisosSuperpuestos, probarEscritorio,
   probarAnimaciones, probarAbandono, probarEsperaYCobro,
 };
