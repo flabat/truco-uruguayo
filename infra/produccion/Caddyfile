@@ -1,5 +1,21 @@
+# CSP en modo informe para el sitio Astro y /jugar/ (#521): la consola avisa qué bloquearía sin bloquear nada.
+# CanvasKit compila WebAssembly ('wasm-unsafe-eval') y abre trabajadores desde blob:. infra/web.conf repite el mismo texto
+# y check:stack compara las dos cabeceras.
+(csp-informe) {
+	header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
+
 {$SITE_HOST} {
 	encode zstd gzip
+	# Cabeceras de seguridad (#521). «?» solo las agrega si la respuesta no las trae: Keycloak y la API mandan las suyas
+	# (Keycloak permite que la app lo abra en un marco del mismo origen) y así no se duplican.
+	header {
+		?Strict-Transport-Security "max-age=31536000"
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy strict-origin-when-cross-origin
+		?X-Frame-Options DENY
+		?Content-Security-Policy "frame-ancestors 'none'"
+	}
 	handle /api/* {
 		reverse_proxy api:3001
 	}
@@ -11,6 +27,7 @@
 	redir /jugar /jugar/{?query} 308
 	handle /jugar/* {
 		root * /srv
+		import csp-informe
 		header /jugar/_expo/static/* Cache-Control "public, max-age=31536000, immutable" {
 			match status 200 206 304
 		}
@@ -28,6 +45,7 @@
 	redir @volver /jugar/{?query} 308
 	handle {
 		root * /srv
+		import csp-informe
 		header /_astro/* Cache-Control "public, max-age=31536000, immutable" {
 			match status 200 206 304
 		}

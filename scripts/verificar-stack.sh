@@ -42,6 +42,7 @@ issuer="http://$TRUCO_HOST:$OIDC_PORT/realms/truco-local"
 curl -fsS "$web/" | grep -F '<title>El Truco</title>' >/dev/null
 bash scripts/verificar-app-web.sh "$web"
 node scripts/verificar-enlaces-app.mjs "$web"
+csp_local=$(node scripts/verificar-cabeceras.mjs "$web" --api)
 # La misma imagen web con el Caddyfile de producción sirve la app en /jugar/.
 docker build -q --target produccion -f infra/web.Dockerfile --build-arg APPLE_TEAM_ID --build-arg ANDROID_CERT_SHA256 \
   -t "$project-caddy" . >/dev/null
@@ -50,6 +51,8 @@ caddy_web="http://$(docker port "$caddy" 80/tcp | head -1)"
 for _ in $(seq 40); do curl -fsS -o /dev/null "$caddy_web/" && break; sleep 0.25; done
 bash scripts/verificar-app-web.sh "$caddy_web"
 node scripts/verificar-enlaces-app.mjs "$caddy_web"
+# Nginx local y Caddy de producción mandan la misma CSP en modo informe (#521).
+[[ $(node scripts/verificar-cabeceras.mjs "$caddy_web" --hsts) == "$csp_local" ]]
 docker rm -f "$caddy" >/dev/null
 curl -fsS "$(url api 3001)/health" | node -e 'const s = JSON.parse(require("node:fs").readFileSync(0)); if (s.api !== "ok" || s.postgres !== "ok") process.exit(1)'
 node scripts/verificar-version.mjs "$web"
