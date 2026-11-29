@@ -3,38 +3,22 @@
 // build; si no, compila con `expo run:<plataforma>` y lo guarda. Después arranca Metro (o reusa el que ya corre en
 // el puerto) con EXPO_PUBLIC_API_URL del perfil y abre la app contra ese Metro. Con `--fisico`, el destino es un
 // iPhone conectado: compila firmado, instala con devicectl y apunta Metro a la IP de la Mac en la red local.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { spawn, type ChildProcess } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFingerprintAsync } from "@expo/fingerprint";
-import {
-  carpetaBuild, elegirDispositivoFisico, elegirSimulador, enlaceDevClient, esMetro, leerArgumentos, leerEnv, puertoMetro, urlApi, USO,
-  type Opciones,
-} from "./app-nativo-opciones.ts";
+import { carpetaBuild, enlaceDevClient, esMetro, leerArgumentos, leerEnv, puertoMetro, urlApi, USO, type Opciones } from "./app-nativo-opciones.ts";
+import { adb, correr, type Destino, emulador, entornoUtf8, esperar, iphoneFisico, salida, simulador } from "./app-dispositivos.ts";
 import { direccionDeLaApi } from "../app/src/direccion-api.ts";
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dirApp = join(raiz, "app");
 const cache = process.env.TRUCO_CACHE ?? join(homedir(), ".cache", "truco");
-const sdkAndroid = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? join(homedir(), "Library", "Android", "sdk");
-const adbRuta = existsSync(join(sdkAndroid, "platform-tools", "adb")) ? join(sdkAndroid, "platform-tools", "adb") : "adb";
-const emuladorRuta = existsSync(join(sdkAndroid, "emulator", "emulator")) ? join(sdkAndroid, "emulator", "emulator") : "emulator";
-
 const inicio = performance.now();
 const segundos = () => ((performance.now() - inicio) / 1000).toFixed(1);
 const decir = (texto: string) => console.log(`[app:nativo ${segundos()} s] ${texto}`);
-const salida = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const esperar = (ms: number) => new Promise(r => setTimeout(r, ms));
-
-function correr(cmd: string, args: string[], opciones: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<void> {
-  return new Promise((ok, mal) => {
-    const hijo = spawn(cmd, args, { stdio: "inherit", ...opciones });
-    hijo.on("error", mal);
-    hijo.on("exit", codigo => codigo === 0 ? ok() : mal(new Error(`${cmd} ${args.join(" ")} terminó con ${codigo}`)));
-  });
-}
 
 async function estadoMetro(puerto: number): Promise<"metro" | "otro" | "libre"> {
   try {
@@ -47,78 +31,12 @@ async function estadoMetro(puerto: number): Promise<"metro" | "otro" | "libre"> 
 
 // --- Dispositivos ---
 
-interface Destino { id: string; nombre: string }
-
-async function simulador(pedido?: string): Promise<Destino> {
-  const lista = JSON.parse(salida("xcrun", ["simctl", "list", "devices", "available", "--json"]));
-  const sim = elegirSimulador(lista, pedido);
-  if (!sim) throw new Error(pedido ? `No hay un simulador de iOS "${pedido}".` : "No hay simuladores de iOS disponibles.");
-  if (sim.state !== "Booted") {
-    decir(`Arrancando el simulador ${sim.name}…`);
-    salida("xcrun", ["simctl", "boot", sim.udid]);
-  }
-  try {
-    // Muestra la ventana del simulador; sin ella el simulador igual funciona (por ejemplo, en el panel de Claude).
-    const app = join(salida("xcode-select", ["-p"]), "Applications", "Simulator.app");
-    const cual = existsSync(app) ? [app] : ["-a", "Simulator"];
-    execFileSync("open", ["-g", ...cual, "--args", "-CurrentDeviceUDID", sim.udid], { stdio: "ignore" });
-  } catch {}
-  salida("xcrun", ["simctl", "bootstatus", sim.udid, "-b"]);
-  return { id: sim.udid, nombre: sim.name };
-}
-
-function iphoneFisico(pedido?: string): Destino {
-  const dir = mkdtempSync(join(tmpdir(), "truco-devicectl-"));
-  try {
-    const archivo = join(dir, "dispositivos.json");
-    salida("xcrun", ["devicectl", "list", "devices", "--json-output", archivo]);
-    const iphone = elegirDispositivoFisico(JSON.parse(readFileSync(archivo, "utf8")), pedido);
-    if (!iphone) {
-      throw new Error(pedido
-        ? `No hay un iPhone físico emparejado "${pedido}". Revisá \`xcrun devicectl list devices\`.`
-        : "No hay un iPhone físico emparejado. Conectalo por cable, aceptá «Confiar en esta computadora» y activá el modo desarrollador.");
-    }
-    return { id: iphone.udid, nombre: iphone.name };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 /** La IP de la Mac en la red local: el iPhone físico llega por ahí a Metro (y a la API local). */
 function ipLocal(): string {
   for (const interfaz of ["en0", "en1"]) {
     try { const ip = salida("ipconfig", ["getifaddr", interfaz]); if (ip) return ip; } catch {}
   }
   throw new Error("No encontré la IP de la Mac en la red local (en0 ni en1). El iPhone tiene que estar en la misma red.");
-}
-
-const adb = (serie: string | undefined, ...args: string[]) => salida(adbRuta, [...(serie ? ["-s", serie] : []), ...args]);
-
-function nombreAvd(serie: string): string {
-  try { return adb(serie, "emu", "avd", "name").split(/\r?\n/)[0].trim(); } catch { return serie; }
-}
-
-async function emulador(pedido?: string): Promise<Destino> {
-  const enMarcha = () => adb(undefined, "devices").split(/\r?\n/).slice(1)
-    .map(l => l.split(/\s+/)).filter(([, estado]) => estado === "device").map(([serie]) => serie);
-  let serie = enMarcha().find(s => !pedido || s === pedido || nombreAvd(s) === pedido);
-  if (!serie) {
-    const avds = salida(emuladorRuta, ["-list-avds"]).split(/\r?\n/).filter(Boolean);
-    const avd = pedido ?? avds[0];
-    if (!avd || !avds.includes(avd)) throw new Error(pedido ? `No hay un AVD "${pedido}".` : "No hay emuladores de Android (AVD). Creá uno en Android Studio.");
-    decir(`Arrancando el emulador ${avd}…`);
-    spawn(emuladorRuta, ["-avd", avd], { detached: true, stdio: "ignore" }).unref();
-    for (let i = 0; i < 180 && !serie; i++) {
-      await esperar(1000);
-      serie = enMarcha().find(s => nombreAvd(s) === avd);
-    }
-    if (!serie) throw new Error(`El emulador ${avd} no arrancó.`);
-  }
-  for (let i = 0; i < 180; i++) {
-    try { if (adb(serie, "shell", "getprop", "sys.boot_completed") === "1") return { id: serie, nombre: nombreAvd(serie) }; } catch {}
-    await esperar(1000);
-  }
-  throw new Error(`El emulador ${serie} no terminó de arrancar.`);
 }
 
 // --- Builds ---
@@ -131,8 +49,7 @@ function binarioGuardado(dir: string, plataforma: Opciones["plataforma"]): strin
 
 async function compilar(opciones: Opciones, destino: Destino, dir: string): Promise<string> {
   const temporal = `${dir}.compilando-${process.pid}`;
-  // CocoaPods falla con "Unicode Normalization not appropriate for ASCII-8BIT" si el entorno no tiene locale UTF-8.
-  const env = /utf-?8/i.test(process.env.LC_ALL ?? process.env.LANG ?? "") ? process.env : { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" };
+  const env = entornoUtf8();
   rmSync(temporal, { recursive: true, force: true });
   mkdirSync(temporal, { recursive: true });
   try {
@@ -211,7 +128,7 @@ async function main() {
   decir(`Huella ${opciones.plataforma}: ${hash}`);
 
   const destino = opciones.fisico ? iphoneFisico(opciones.dispositivo)
-    : opciones.plataforma === "ios" ? await simulador(opciones.dispositivo) : await emulador(opciones.dispositivo);
+    : opciones.plataforma === "ios" ? await simulador(opciones.dispositivo, decir) : await emulador(opciones.dispositivo, decir);
   decir(`Destino: ${destino.nombre} (${destino.id})`);
 
   let binario = opciones.recompilar ? undefined : binarioGuardado(dir, opciones.plataforma);
@@ -222,7 +139,7 @@ async function main() {
     binario = await compilar(opciones, destino, dir);
     decir(`Build guardado en ${dir}`);
     // La compilación tarda minutos: si en el medio se apagó el simulador, lo vuelve a encender.
-    if (opciones.plataforma === "ios" && !opciones.fisico) await simulador(destino.id);
+    if (opciones.plataforma === "ios" && !opciones.fisico) await simulador(destino.id, decir);
   }
   instalar(opciones, destino, binario);
   decir("App instalada.");

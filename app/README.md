@@ -24,6 +24,9 @@ npm run app:nativo -- ios                  # cliente de desarrollo en el simulad
 npm run app:nativo -- android --api local  # en el emulador de Android, API de la pila local
 npm run app:web                            # web con recarga en caliente en http://localhost:8083/, API de eltru.co
 npm run app:web -- --api local             # lo mismo contra la pila local
+npm run app:nativo -- ios --fisico         # cliente de desarrollo en el iPhone emparejado
+npm run app:instalar -- ios                # build Release en el iPhone, sin Metro (ver abajo)
+npm run app:instalar -- android            # build Release firmado en el teléfono o el emulador
 ```
 
 `app:nativo` calcula la huella nativa con `@expo/fingerprint` (dependencias nativas, `app.json`, plugins). Si ya hay un build con esa huella en `~/.cache/truco/builds/<plataforma>-<huella>`, lo instala en segundos; si no, compila con `expo run:<plataforma>` (requiere Xcode o Android Studio) y lo guarda. Cambios solo de JavaScript no cambian la huella. Después arranca Metro y abre la app contra él.
@@ -119,6 +122,42 @@ xcrun simctl openurl booted "https://eltru.co/jugar/?invitacion=abc"
 ```
 
 Para no esperar la CDN de Apple durante el desarrollo, se puede usar temporalmente `applinks:eltru.co?mode=developer` en un build de desarrollo, con Ajustes → Desarrollador → Associated Domains Development activado en el dispositivo.
+
+## Release en un dispositivo
+
+`npm run app:instalar -- ios|android` compila la app en Release, con el JavaScript adentro y la API de `https://eltru.co`, la firma y la instala en un dispositivo. No usa Metro: es la app como la recibe un tester. Tarda varios minutos, porque regenera `app/ios` o `app/android` con `expo prebuild --clean` para que el build tome `app.json` y el número de build de `app.config.ts`.
+
+```sh
+npm run app:instalar -- ios                          # el iPhone emparejado
+npm run app:instalar -- android                      # el teléfono conectado por adb o el emulador en marcha
+npm run app:instalar -- android --dispositivo R5CT   # una serie de adb o el nombre de un AVD
+```
+
+- **iOS:** compila y abre la app con `expo run:ios --configuration Release` en el iPhone emparejado, firmada con el certificado Apple Development. El build reemplaza al cliente de desarrollo; para volver a él, `npm run app:nativo -- ios --fisico`.
+- **Android:** compila con Gradle solo para la arquitectura del dispositivo, comprueba con apksigner que el APK quedó firmado con la clave de subida, lo guarda en `~/.cache/truco/release/el-truco-<versión>-<build>.apk` y lo instala con adb. Si el teléfono tiene el cliente de desarrollo, firmado con la clave de depuración, o un build más nuevo, adb no instala encima: `--reemplazar` lo desinstala antes, y se pierde la sesión guardada en el teléfono.
+- **Número de build:** la cantidad de commits de la rama. Una rama atrasada respecto del build instalado necesita `--reemplazar` en Android.
+
+### iPhone físico
+
+`app:nativo -- ios --fisico` y `app:instalar -- ios` necesitan lo mismo:
+
+1. El iPhone emparejado con la Mac: conectalo por cable, aceptá «Confiar en esta computadora» y, si no aparece en `xcrun devicectl list devices`, `xcrun devicectl manage pair --device <udid>`. Después de emparejarlo también funciona por la red local.
+2. El modo desarrollador activado en el iPhone (Ajustes › Privacidad y seguridad › Modo desarrollador).
+3. Un certificado Apple Development válido del equipo `3RG2P6A4P4` en el llavero: `security find-identity -p codesigning -v` lo tiene que listar. Si aparece como inválido, falta el certificado intermedio Apple WWDR G3 en el llavero de inicio de sesión.
+4. La primera firma pide permiso al llavero para `codesign` («Permitir siempre»). Expo avisa en la terminal si el iPhone está bloqueado.
+
+Si el build falla en Skia después de un `npm ci`, `pod install` en `app/ios` vuelve a copiar sus bibliotecas; `app:instalar` lo hace siempre, porque regenera `app/ios`.
+
+### Firma
+
+| Plataforma | Qué firma | Dónde está |
+| --- | --- | --- |
+| iOS | Certificado Apple Development del equipo `3RG2P6A4P4` | Llavero de inicio de sesión de la Mac. Xcode lo crea y lo renueva |
+| Android | Clave de subida `subida` (RSA de 4096 bits, válida 27 años) | `~/.config/truco/android/subida.jks` y su contraseña en `subida.properties`, los dos con permisos 600 |
+
+`app:instalar -- android` crea la clave de subida la primera vez con keytool y una contraseña al azar. **Guardá una copia de `~/.config/truco/android/`** fuera de la Mac, por ejemplo en el gestor de contraseñas: sin ella no se puede instalar un APK nuevo encima del anterior sin desinstalarlo. Cuando la app esté en Google Play, Play App Signing firma lo que se publica y esta clave queda como clave de subida; si se pierde, Play permite reemplazarla. Si existe uno de los dos archivos y falta el otro, el comando se detiene en vez de crear otra clave. `TRUCO_CONFIG` cambia la carpeta `~/.config/truco`.
+
+La firma llega a Gradle por las propiedades `android.injected.signing.*`, las mismas que usa Android Studio, pasadas por el entorno: la contraseña no queda en la lista de procesos ni en `app/android`, que `prebuild --clean` regenera. Al terminar, el comando muestra la huella SHA-256 de la clave. Si se reparten APK firmados con ella, agregala a `ANDROID_CERT_SHA256` (ver [Cargar los datos de las cuentas](#cargar-los-datos-de-las-cuentas)).
 
 ## Versión, íconos y pantalla de inicio
 
