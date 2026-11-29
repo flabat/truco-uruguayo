@@ -124,7 +124,8 @@ const salon = crearSalon(pool, salonHabilitado, web, process.env.VOZ_ESPECTADORA
 const misMesas = crearMisMesas(pool);
 const detenerLimpieza = voz?.iniciarLimpieza();
 const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado, vozPropia);
-const detenerRevisionVoz = vozPropia?.iniciarRevision();
+// VOZ_REVISION_MS solo cambia en las pruebas que necesitan aislar los webhooks de la reconciliación.
+const detenerRevisionVoz = vozPropia?.iniciarRevision(Number(process.env.VOZ_REVISION_MS) || undefined);
 const vivo = crearVivo(server, web, {
   autenticar: async req => (await jugadorDeSesion(pool, req))?.id ?? null,
   leerMesa: (mesa, jugador) => leerMesa(pool, mesa, jugador, web),

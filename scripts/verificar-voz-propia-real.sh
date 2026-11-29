@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Prueba la voz propia contra el LiveKit real del Compose local (perfil voz): LiveKit acepta los tokens de la API,
-# sus webhooks firmados marcan la presencia y la revisión saca de la sala a quien cede el asiento.
+# sus webhooks firmados marcan la presencia y dejar la mesa saca de la sala a ese asiento.
 # Dos participantes de livekit-cli comparten la red del servicio voz, así que 127.0.0.1 llega al servidor.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 project="truco-voz-propia-$(date +%s)-$$"
-compose=(docker compose --project-name "$project" --profile voz)
+# La reconciliación periódica de la API se aleja una hora: la presencia tiene que llegar por los webhooks.
+override=$(mktemp -t truco-voz-propia.XXXXXX)
+printf 'services:\n  api:\n    environment:\n      VOZ_REVISION_MS: "3600000"\n' > "$override"
+compose=(docker compose --project-name "$project" -f compose.yaml -f "$override" --profile voz)
 cli=livekit/livekit-cli:v2.19.4
 export VOZ_PROPIA_HABILITADA=1
 finalizar() {
   local estado=$?
   docker rm -f "$project-asiento-0" "$project-asiento-1" >/dev/null 2>&1 || true
+  rm -f "$override"
   if [[ $estado == 0 ]]; then
     "${compose[@]}" down --volumes --rmi local >/dev/null 2>&1
   else

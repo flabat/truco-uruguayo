@@ -206,17 +206,22 @@ async function esperar(condicion, ms, mensaje) {
   assert.fail(mensaje);
 }
 
-/** Real, segunda parte: con los dos asientos en la sala, los webhooks firmados marcan la presencia y la revisión saca al cedido. */
+/**
+ * Real, segunda parte, con la reconciliación periódica apagada (VOZ_REVISION_MS largo): la presencia solo puede
+ * llegar por los webhooks firmados de LiveKit, y la salida del asiento solo por la revisión que dispara la mesa.
+ */
 async function comprobarReal({ id, ruta, sala, jugadores: [a, b] }) {
   const enVoz = async () => JSON.stringify((await leer(conVoz.base, ruta, a.cookie)).asientos
     .filter(asiento => asiento.enVoz).map(asiento => asiento.asiento).sort());
-  await esperar(async () => await enVoz() === JSON.stringify([a.asiento, b.asiento].sort()), 30_000,
+  await esperar(async () => await enVoz() === JSON.stringify([a.asiento, b.asiento].sort()), 20_000,
     "Los webhooks de LiveKit no marcaron a los dos asientos en la voz");
-  await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [id, b.id]);
-  await esperar(async () => !(await salas.participantes(sala)).includes("asiento-" + b.asiento), 45_000,
-    "La revisión no sacó de la sala al asiento cedido");
+  const salida = await post(conVoz.base, ruta + "/abandonar", b.cookie);
+  assert.equal(salida.status, 200, "El segundo jugador no pudo dejar la mesa");
+  await esperar(async () => !(await salas.participantes(sala)).includes("asiento-" + b.asiento), 15_000,
+    "Dejar la mesa no sacó de la sala de voz a ese asiento");
   await esperar(async () => await enVoz() === JSON.stringify([a.asiento]), 15_000,
-    "La vista sigue mostrando en la voz al asiento cedido");
+    "La vista sigue mostrando en la voz al asiento que dejó la mesa");
+  assert.ok((await salas.participantes(sala)).includes("asiento-" + a.asiento), "El otro asiento sigue en la sala");
 }
 
 let fallo = false;

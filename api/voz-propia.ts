@@ -13,7 +13,6 @@ import { finDeSobremesa } from "./sobremesa.ts";
 const vigencia = 600;
 const pedidosPorMinuto = 6;
 const ventanaMs = 60_000;
-const revisionMs = 30_000;
 const maximoWebhook = 64 * 1024;
 
 export const salaDeMesa = (mesa: string) => "mesa-" + mesa.toLowerCase();
@@ -43,7 +42,8 @@ export interface VozPropia {
   sacarJugador(jugador: string): Promise<void>;
   /** Reconstruye la presencia con lo que lista LiveKit y revisa cada mesa con alguien en la voz. */
   reconciliar(): Promise<void>;
-  iniciarRevision(): () => void;
+  /** Reconcilia ahora y después cada `cadaMs` (30 s por defecto). Devuelve cómo detenerla. */
+  iniciarRevision(cadaMs?: number): () => void;
 }
 
 export function crearVozPropia(pool: Pool, c: ConfigLiveKit, salas: Salas, alCambiar: (mesa: string) => void): VozPropia {
@@ -176,9 +176,9 @@ export function crearVozPropia(pool: Pool, c: ConfigLiveKit, salas: Salas, alCam
       }
     },
     reconciliar,
-    iniciarRevision() {
+    iniciarRevision(cadaMs = 30_000) {
       void reconciliar();
-      const reloj = setInterval(() => void reconciliar(), revisionMs);
+      const reloj = setInterval(() => void reconciliar(), cadaMs);
       reloj.unref();
       return () => clearInterval(reloj);
     },
