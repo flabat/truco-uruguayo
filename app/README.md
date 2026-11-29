@@ -171,14 +171,21 @@ npm run app:subir -- ios --prueba      # .ipa firmado para la tienda, sin subirl
 ```
 
 - **Desde main:** sin `--prueba`, el comando exige un checkout sin cambios en un commit de `origin/main`. App Store Connect y Play rechazan un número de build repetido, y el número es la cantidad de commits: solo los de main no se repiten.
-- **iOS:** `xcodebuild archive` y `xcodebuild -exportArchive` con firma automática del equipo `ios.appleTeamId` de `app.json` y `-allowProvisioningUpdates`. Xcode usa la cuenta de Apple de Xcode › Settings › Accounts, y la primera vez crea el certificado Apple Distribution (administrado en la nube) y el perfil de App Store. El archivo y el `.ipa` quedan en `~/.cache/truco/release/ios/<versión>-<build>/`. Con `--prueba`, además, el comando revisa que el perfil del `.ipa` sea de App Store: del equipo, sin dispositivos, sin depurador y con el dominio asociado.
+- **iOS:** `xcodebuild archive` y `xcodebuild -exportArchive` con firma automática del equipo `ios.appleTeamId` de `app.json` y `-allowProvisioningUpdates`. Se autentica con la clave de la API de App Store Connect de `~/.config/truco/apple/` (o, si no está, con la cuenta de Xcode), y la primera vez Xcode crea el certificado Apple Distribution (administrado en la nube) y el perfil de App Store. El archivo y el `.ipa` quedan en `~/.cache/truco/release/ios/<versión>-<build>/`. Con `--prueba`, además, el comando revisa que el perfil del `.ipa` sea de App Store: del equipo, sin dispositivos, sin depurador y con el dominio asociado.
 - **Android:** `gradlew app:bundleRelease` firmado con la clave de subida de `app:instalar`. keytool confirma la firma del `.aab`, que queda en `~/.cache/truco/release/el-truco-<versión>-<build>.aab`. Se carga a mano en Play Console › Prueba y lanzamiento › Prueba interna (o cerrada) › Crear versión. La primera vez, Play App Signing genera la clave de firma de la app, y la de `~/.config/truco/android` queda como clave de subida.
 - **Sin actualizaciones OTA:** cada cambio, aunque sea de JavaScript, es un build nuevo por la tienda. EAS Update se puede sumar más adelante.
 
 ### Antes de la primera subida de iOS
 
 1. **App Store Connect › Apps › Nueva app:** plataforma iOS, nombre «El Truco», idioma principal Español (México), bundle ID `co.eltru.app` y un SKU cualquiera (por ejemplo, `eltruco`). Sin esa ficha, la subida falla.
-2. **Xcode › Settings › Accounts:** la cuenta de Apple del equipo `3RG2P6A4P4`, con rol de Admin o de App Manager.
+2. **Clave de la API de App Store Connect.** Xcode 27 guarda la cuenta de Settings › Apple Accounts en un lugar que `xcodebuild` no lee, así que la exportación falla con «No Accounts» aunque Xcode muestre la cuenta. En App Store Connect › Usuarios y acceso › Integraciones › API de App Store Connect › Claves del equipo, generá una clave con acceso **Admin**: hace falta para que Xcode cree el certificado de distribución administrado en la nube. Bajá el `.p8`, que se puede bajar una sola vez, y dejalo como `~/.config/truco/apple/AuthKey_<KEY_ID>.p8` (permisos 600). Al lado, en `app-store-connect.properties`, poné:
+
+   ```sh
+   KEY_ID=<Key ID de 10 caracteres>
+   ISSUER_ID=<Issuer ID, el UUID que aparece arriba de la lista de claves>
+   ```
+
+   `app:subir` pasa la clave a `xcodebuild` con `-authenticationKeyPath`, `-authenticationKeyID` y `-authenticationKeyIssuerID`. Sin ese archivo, prueba con la cuenta de Xcode. Guardá una copia de `~/.config/truco/apple/`, igual que la de Android.
 3. **TestFlight › Pruebas internas:** un grupo con los testers del equipo. Los builds internos no pasan por revisión; los externos, por una revisión corta de Apple.
 
 ## Versión, íconos y pantalla de inicio

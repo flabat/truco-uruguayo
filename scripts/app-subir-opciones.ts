@@ -1,7 +1,7 @@
 // Lo puro de `npm run app:subir`: argumentos, las opciones de exportación de Xcode, cuándo se puede subir y la
 // revisión del perfil de aprovisionamiento. El script que compila y sube está en app-subir.ts.
 import { join } from "node:path";
-import type { Plataforma } from "./app-nativo-opciones.ts";
+import { leerEnv, type Plataforma } from "./app-nativo-opciones.ts";
 
 export interface OpcionesSubir {
   plataforma: Plataforma;
@@ -13,8 +13,8 @@ export const USO = `Uso: npm run app:subir -- ios|android [--prueba]
 
 Compila la app para las tiendas, en Release contra https://eltru.co, desde un commit de main sin cambios locales.
 
-  ios        archiva con Xcode, firma para App Store Connect y sube el build a TestFlight con la cuenta de Apple
-             que tiene Xcode (Xcode › Settings › Accounts)
+  ios        archiva con Xcode, firma para App Store Connect y sube el build a TestFlight con la clave de la API
+             de App Store Connect de ~/.config/truco/apple (ver app/README.md) o la cuenta de Xcode
   android    genera el .aab firmado con la clave de subida, para cargarlo en Play Console
   --prueba   acepta cualquier commit y no sube nada: deja el .ipa o el .aab en ~/.cache/truco/release`;
 
@@ -97,6 +97,30 @@ export function problemasDelPerfil(perfil: PerfilDeAprovisionamiento, equipo: st
   }
   return problemas;
 }
+
+/** Clave de la API de App Store Connect: `xcodebuild` la usa para firmar y subir sin la cuenta de Xcode. */
+export interface ClaveAppStoreConnect { ruta: string; id: string; emisor: string }
+
+/** `<config>/apple/app-store-connect.properties` y, al lado, el `AuthKey_<KEY_ID>.p8` tal como lo baja Apple. */
+export const rutasDeAppStoreConnect = (config: string) => ({
+  carpeta: join(config, "apple"),
+  propiedades: join(config, "apple", "app-store-connect.properties"),
+  clave: (id: string) => join(config, "apple", `AuthKey_${id}.p8`),
+});
+
+export function leerClaveAppStoreConnect(texto: string, config: string): ClaveAppStoreConnect {
+  const { KEY_ID: id, ISSUER_ID: emisor } = leerEnv(texto);
+  if (!id || !/^[A-Z0-9]{10}$/.test(id)) throw new Error("app-store-connect.properties: KEY_ID tiene que ser el Key ID de 10 caracteres.");
+  if (!emisor || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(emisor)) {
+    throw new Error("app-store-connect.properties: ISSUER_ID tiene que ser el Issuer ID (un UUID) de App Store Connect.");
+  }
+  return { ruta: rutasDeAppStoreConnect(config).clave(id), id, emisor };
+}
+
+/** Los argumentos de `xcodebuild` para autenticarse con la clave; sin clave, usa la cuenta de Xcode. */
+export const autenticacionXcodebuild = (clave?: ClaveAppStoreConnect) => clave
+  ? ["-authenticationKeyPath", clave.ruta, "-authenticationKeyID", clave.id, "-authenticationKeyIssuerID", clave.emisor]
+  : [];
 
 export const carpetaIos = (cache: string, version: string, build: number) => join(cache, "release", "ios", `${version}-${build}`);
 

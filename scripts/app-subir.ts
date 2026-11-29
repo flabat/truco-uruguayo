@@ -8,12 +8,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { entornoDeFirma, huellaDeKeytool } from "./app-instalar-opciones.ts";
 import {
-  carpetaIos, leerArgumentos, motivoParaNoSubir, nombreDelAab, type OpcionesSubir, opcionesDeExportacion, type PerfilDeAprovisionamiento,
+  autenticacionXcodebuild, carpetaIos, type ClaveAppStoreConnect, leerArgumentos, leerClaveAppStoreConnect, rutasDeAppStoreConnect, motivoParaNoSubir, nombreDelAab, type OpcionesSubir, opcionesDeExportacion, type PerfilDeAprovisionamiento,
   problemasDelPerfil, USO,
 } from "./app-subir-opciones.ts";
 import { correr, salida } from "./app-dispositivos.ts";
 import {
-  cache, comprobarBuildIos, type DatosApp, datosApp, dirApp, entornoRelease, firmaAndroid, keytool, proyectoIos, raiz, regenerar, URL_VPS,
+  cache, comprobarBuildIos, config, type DatosApp, datosApp, dirApp, entornoRelease, firmaAndroid, keytool, proyectoIos, raiz, regenerar, URL_VPS,
 } from "./app-release.ts";
 
 const inicio = performance.now();
@@ -29,6 +29,18 @@ function comprobarCommit() {
 }
 
 // --- iOS ---
+
+/**
+ * La clave de la API de App Store Connect de `~/.config/truco/apple`, si está. Xcode 27 guarda la cuenta de
+ * Settings › Apple Accounts donde `xcodebuild` no la ve («No Accounts»): con la clave no hace falta.
+ */
+function claveAppStoreConnect(): ClaveAppStoreConnect | undefined {
+  const rutas = rutasDeAppStoreConnect(config);
+  if (!existsSync(rutas.propiedades)) return undefined;
+  const clave = leerClaveAppStoreConnect(readFileSync(rutas.propiedades, "utf8"), config);
+  if (!existsSync(clave.ruta)) throw new Error(`Falta ${clave.ruta}, la clave .p8 que nombra ${rutas.propiedades}.`);
+  return clave;
+}
 
 /** El perfil de aprovisionamiento que Xcode metió en el .ipa, como JSON. */
 function perfilDelIpa(ipa: string, proyecto: string): PerfilDeAprovisionamiento {
@@ -54,12 +66,15 @@ async function ios(opciones: OpcionesSubir, app: DatosApp) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const archivo = join(dir, `${proyecto}.xcarchive`);
+  const clave = claveAppStoreConnect();
+  const autenticacion = autenticacionXcodebuild(clave);
+  decir(clave ? `Firmo con la clave ${clave.id} de la API de App Store Connect.` : "Firmo con la cuenta de Apple de Xcode.");
 
   decir(`Archivo ${proyecto} con Xcode (tarda varios minutos; -quiet muestra solo avisos y errores).`);
   await correr("xcodebuild", [
     "archive", "-workspace", join(dirApp, "ios", `${proyecto}.xcworkspace`), "-scheme", proyecto, "-configuration", "Release",
     "-destination", "generic/platform=iOS", "-archivePath", archivo, "-allowProvisioningUpdates", "-quiet",
-    `DEVELOPMENT_TEAM=${app.equipo}`, "CODE_SIGN_STYLE=Automatic",
+    ...autenticacion, `DEVELOPMENT_TEAM=${app.equipo}`, "CODE_SIGN_STYLE=Automatic",
   ], { cwd: dirApp, env });
 
   const opcionesPlist = join(dir, "ExportOptions.plist");
@@ -71,11 +86,12 @@ async function ios(opciones: OpcionesSubir, app: DatosApp) {
   try {
     await correr("xcodebuild", [
       "-exportArchive", "-archivePath", archivo, "-exportPath", exportado, "-exportOptionsPlist", opcionesPlist, "-allowProvisioningUpdates",
+      ...autenticacion,
     ], { cwd: dirApp, env });
   } catch (e) {
-    throw new Error(`${(e as Error).message}. Si xcodebuild dijo «No Accounts», agregá la cuenta de Apple del equipo ${app.equipo} `
-      + "en Xcode › Settings › Accounts: sin ella Xcode no puede crear el certificado Apple Distribution ni el perfil de App Store. "
-      + `El archivo ya compilado queda en ${archivo}.`);
+    throw new Error(`${(e as Error).message}. Si xcodebuild dijo «No Accounts», no ve la cuenta de Apple de Xcode (Xcode 27 la guarda `
+      + `donde xcodebuild no la encuentra). Configurá la clave de la API de App Store Connect en ${rutasDeAppStoreConnect(config).carpeta} `
+      + `(ver app/README.md). El archivo ya compilado queda en ${archivo}.`);
   }
 
   if (!opciones.prueba) {

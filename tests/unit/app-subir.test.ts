@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  carpetaIos, leerArgumentos, motivoParaNoSubir, nombreDelAab, opcionesDeExportacion, problemasDelPerfil,
+  autenticacionXcodebuild, leerClaveAppStoreConnect, rutasDeAppStoreConnect, carpetaIos, leerArgumentos, motivoParaNoSubir, nombreDelAab, opcionesDeExportacion, problemasDelPerfil,
 } from "../../scripts/app-subir-opciones.ts";
 
 test("app:subir lee la plataforma y --prueba", () => {
@@ -53,4 +53,18 @@ test("el perfil del .ipa tiene que ser de App Store y del equipo de app.json", (
 test("los builds para las tiendas quedan en la caché con su versión y número", () => {
   assert.equal(carpetaIos("/c", "0.1.0", 430), "/c/release/ios/0.1.0-430");
   assert.equal(nombreDelAab("0.1.0", 430), "el-truco-0.1.0-430.aab");
+});
+
+test("la clave de App Store Connect sale de ~/.config/truco/apple y llega a xcodebuild", () => {
+  const texto = "# App Store Connect API\nKEY_ID=AB12CD34EF\nISSUER_ID=69a6de7e-1234-47e3-e053-5b8c7c11a4d1\n";
+  const clave = leerClaveAppStoreConnect(texto, "/c");
+  assert.deepEqual(clave, { ruta: "/c/apple/AuthKey_AB12CD34EF.p8", id: "AB12CD34EF", emisor: "69a6de7e-1234-47e3-e053-5b8c7c11a4d1" });
+  assert.equal(rutasDeAppStoreConnect("/c").propiedades, "/c/apple/app-store-connect.properties");
+  assert.deepEqual(autenticacionXcodebuild(clave), [
+    "-authenticationKeyPath", "/c/apple/AuthKey_AB12CD34EF.p8", "-authenticationKeyID", "AB12CD34EF",
+    "-authenticationKeyIssuerID", "69a6de7e-1234-47e3-e053-5b8c7c11a4d1",
+  ]);
+  assert.deepEqual(autenticacionXcodebuild(undefined), []);
+  assert.throws(() => leerClaveAppStoreConnect("KEY_ID=corto\nISSUER_ID=69a6de7e-1234-47e3-e053-5b8c7c11a4d1", "/c"), /KEY_ID/);
+  assert.throws(() => leerClaveAppStoreConnect("KEY_ID=AB12CD34EF\n", "/c"), /ISSUER_ID/);
 });
