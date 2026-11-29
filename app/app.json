@@ -10,11 +10,15 @@
     "icon": "./assets/icono/ios.png",
     "ios": {
       "bundleIdentifier": "co.eltru.app",
+      "appleTeamId": "3RG2P6A4P4",
       "supportsTablet": true,
       "associatedDomains": [
         "applinks:eltru.co"
       ],
-      "icon": "./assets/icono/ios.png"
+      "icon": "./assets/icono/ios.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "co.eltru.app",
