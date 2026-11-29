@@ -27,6 +27,7 @@ export interface HojaCantos {
   cerrable: boolean;
   encabezado: string;
   detalle: string | null;
+  /** Opciones directas de la decisión, en orden de lectura. */
   respuestas: Canto[];
   grupos: { nombre: "Envido" | "Flor" | "Truco"; opciones: Canto[] }[];
   mazo: boolean;
@@ -35,7 +36,7 @@ export interface HojaCantos {
 
 const familias: { nombre: "Envido" | "Flor" | "Truco"; opciones: Canto[] }[] = [
   { nombre: "Envido", opciones: ["envido", "real-envido", "falta-envido"] },
-  { nombre: "Flor", opciones: ["flor", "con-flor-envido", "contraflor-al-resto"] },
+  { nombre: "Flor", opciones: ["flor", "con-flor-quiero", "paso-flor", "con-flor-envido", "contraflor-al-resto"] },
   { nombre: "Truco", opciones: ["truco", "retruco", "vale-cuatro"] },
 ];
 
@@ -53,11 +54,12 @@ export function hojaDeCantos(e: EntradaHoja): HojaCantos | null {
   const modo: HojaCantos["modo"] = deFlor ? "flor" : deOtro && (legal("quiero") || legal("no-quiero")) ? "respuesta" : "propia";
   if (modo === "propia" && e.pendiente && !tocaDeclarar) return null;
 
-  const respuestas: Canto[] = modo === "respuesta"
-    ? (["quiero", "no-quiero"] as const).filter(legal)
-    : modo === "flor" ? (["flor", "con-flor-quiero", "paso-flor"] as const).filter(legal) : [];
-  const grupos = familias
-    .map(f => ({ nombre: f.nombre, opciones: f.opciones.filter(t => legal(t) && !respuestas.includes(t)) }))
+  const familiaDirecta = familias.find(f => modo === "flor" ? f.nombre === "Flor"
+    : modo === "respuesta" && e.pendiente && f.opciones.includes(e.pendiente.tipo));
+  const respuestas: Canto[] = modo === "propia" ? []
+    : (["quiero", "no-quiero", ...(familiaDirecta?.opciones ?? [])] as const).filter(legal);
+  const grupos = familias.filter(f => f !== familiaDirecta)
+    .map(f => ({ nombre: f.nombre, opciones: f.opciones.filter(legal) }))
     .filter(f => f.opciones.length > 0);
 
   const notas: string[] = [];
