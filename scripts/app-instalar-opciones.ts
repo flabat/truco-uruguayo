@@ -109,9 +109,12 @@ export function ultimaVersion(carpetas: string[]): string | undefined {
 /** `AB:CD:…` en mayúsculas, como la piden `assetlinks.json` y Play Console. */
 export const conDosPuntos = (hex: string) => hex.replace(/[^0-9a-f]/gi, "").toUpperCase().match(/../g)?.join(":") ?? "";
 
-/** La huella SHA-256 del primer firmante en la salida de `apksigner verify --print-certs`. */
+/**
+ * La huella SHA-256 del primer firmante en la salida de `apksigner verify --print-certs`: `Signer #1 certificate …`
+ * hasta build-tools 36 y `V2 Signer: certificate …` desde la 37.
+ */
 export function huellaDeApksigner(texto: string): string | undefined {
-  const m = /Signer #1 certificate SHA-256 digest:\s*([0-9a-f:]+)/i.exec(texto);
+  const m = /Signer(?: #1)?:? certificate SHA-256 digest:\s*([0-9a-f:]+)/i.exec(texto);
   return m ? conDosPuntos(m[1]) : undefined;
 }
 

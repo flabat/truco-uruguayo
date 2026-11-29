@@ -77,7 +77,13 @@ test("la huella del APK y la de la clave se comparan en el mismo formato", () =>
     "\t SHA1: 00:11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99",
     `\t SHA256: ${conPuntos}`,
   ].join("\n"));
+  const deApksigner37 = huellaDeApksigner([
+    "V2 Signer: certificate DN: CN=El Truco, O=El Truco, C=UY",
+    `V2 Signer: certificate SHA-256 digest: ${hex}`,
+    "V2 Signer: certificate SHA-1 digest: 0011223344556677889900112233445566778899",
+  ].join("\n"));
   assert.equal(deApksigner, conPuntos);
+  assert.equal(deApksigner37, conPuntos);
   assert.equal(deKeytool, conPuntos);
   assert.equal(huellaDeApksigner("DOES NOT VERIFY"), undefined);
   assert.equal(huellaDeKeytool("keytool error"), undefined);
