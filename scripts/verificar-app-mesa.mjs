@@ -851,14 +851,15 @@ async function probarAbandono() {
   await boton(luis, "Más").click();
   await expect(luis.getByTestId("hoja-mas")).toBeVisible(espera);
   await boton(luis, "Abandonar la partida").click();
-  await expect(luis.getByTestId("confirmar-abandono"))
-    .toContainText("Vas a perder esta partida y quedará como Abandonada en tu historial.");
-  await expect(luis.getByTestId("confirmar-abandono")).not.toContainText("Una computadora va a jugar tu lugar.");
+  const confirmar = luis.getByRole("dialog", { name: /¿Abandonar la mesa 1v1/ });
+  await expect(confirmar).toContainText("Vas a perder esta partida y quedará como Abandonada en tu historial. Gana tu rival.");
   await capturar(luis, "abandono-375x760");
-  await boton(luis, "Seguir jugando").click();
-  await expect(luis.getByTestId("confirmar-abandono")).toHaveCount(0);
+  await boton(confirmar, "Cancelar").click();
+  await expect(confirmar).toHaveCount(0);
   await boton(luis, "Abandonar la partida").click();
-  await boton(luis, "Abandonar").click();
+  const comando = luis.waitForRequest(r => r.url().endsWith("/api/mesas/" + id + "/abandonar") && r.method() === "POST");
+  await boton(confirmar, "Abandonar").click();
+  assert.equal((await comando).postDataJSON().consecuenciaAbandono, "perder-duelo");
   await expect(titulo(luis, "Mesas en juego")).toBeVisible(espera);
   const lectura = await luis.request.get(`/api/mesas/${id}/partida`);
   assert.equal(lectura.status(), 409);

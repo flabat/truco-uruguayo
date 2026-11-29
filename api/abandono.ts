@@ -1,4 +1,5 @@
 /** Reglas puras de salida de una partida y de qué asientos traban la espera. */
+import { consecuenciaDePartida } from "@eltruco/cliente/abandono.ts";
 
 /** `activo`: humano, no cedido y sin salida. */
 export interface AsientoActivo {
@@ -18,7 +19,7 @@ export function efectoDeSalida(
   sale: number,
 ): Efecto {
   const quedaOtro = asientos.some((a) => a.activo && a.asiento !== sale);
-  if (modo !== "1v1" && quedaOtro) return { tipo: "ceder" };
+  if (consecuenciaDePartida(modo, quedaOtro) === "ceder-asiento") return { tipo: "ceder" };
   return { tipo: "cerrar", ganador: (1 - (sale % 2)) as 0 | 1 };
 }
 

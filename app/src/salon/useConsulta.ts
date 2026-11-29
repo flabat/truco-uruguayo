@@ -30,5 +30,9 @@ export function useConsulta<T>(ruta: string | null, intervalo: number, alFechaSe
       actual.current = null;
     };
   }, [ruta, intervalo, alFechaServidor]));
-  return { ...vista, reintentar: () => actual.current?.reintentar() };
+  return {
+    ...vista,
+    reintentar: () => actual.current?.reintentar(),
+    invalidar: (actualizar?: (datos: T) => T) => actual.current?.invalidar(actualizar),
+  };
 }

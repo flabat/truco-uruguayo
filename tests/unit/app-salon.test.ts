@@ -255,6 +255,45 @@ test("sin sesión la consulta se detiene", async () => {
   }
 });
 
+test("un abandono descarta el sondeo anterior, actualiza el resumen y admite un asiento recuperado después", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const inicial = { estado: 200, datos: ["duelo", "sala"], etag: "antes" } as const;
+  const demorada = Promise.withResolvers<Lectura<readonly string[]>>();
+  const posterior = Promise.withResolvers<Lectura<readonly string[]>>();
+  const lecturas = [Promise.resolve(inicial), demorada.promise, posterior.promise, Promise.resolve(inicial)];
+  const pedidos: { etag: string | null; signal: AbortSignal }[] = [];
+  const vistas: VistaConsulta<readonly string[]>[] = [];
+  const consulta = crearConsulta<readonly string[]>({
+    intervalo: 1000,
+    leer(etag, signal) {
+      pedidos.push({ etag, signal });
+      return lecturas.shift()!;
+    },
+    alCambiar: vista => vistas.push(vista),
+  });
+  try {
+    consulta.iniciar();
+    await pausa();
+    mock.timers.tick(1000);
+    consulta.invalidar(mesas => mesas.filter(id => id !== "sala"));
+    assert.deepEqual(vistas.at(-1)?.datos, ["duelo"]);
+    assert.equal(pedidos[1].signal.aborted, true);
+    assert.deepEqual(pedidos.map(p => p.etag), [null, "antes", null]);
+    demorada.resolve(inicial);
+    await pausa();
+    assert.deepEqual(vistas.at(-1)?.datos, ["duelo"]);
+    posterior.reject(new Error("red"));
+    await pausa();
+    assert.deepEqual(vistas.at(-1), { estado: "error", datos: ["duelo"] });
+    consulta.reintentar();
+    await pausa();
+    assert.deepEqual(vistas.at(-1)?.datos, ["duelo", "sala"], "una nueva lectura puede acreditar el reingreso");
+  } finally {
+    consulta.detener();
+    mock.timers.reset();
+  }
+});
+
 test("una mesa que ya no se puede mirar queda no disponible", async () => {
   const { consulta, vistas } = consultaDePrueba([{ estado: 404 }]);
   try {

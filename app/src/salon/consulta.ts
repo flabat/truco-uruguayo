@@ -85,6 +85,14 @@ export function crearConsulta<T>({ leer, intervalo, alCambiar, programar = globa
       suspendida = false;
       void consultar();
     },
+    /** Una mutación invalida las lecturas iniciadas antes de su respuesta y su ETag. */
+    invalidar(actualizar?: (datos: T) => T) {
+      if (final) return;
+      cortar();
+      etag = null;
+      if (actualizar && vista.datos !== null) mostrar({ datos: actualizar(vista.datos), estado: "listo" });
+      void consultar();
+    },
     detener() {
       final = true;
       cortar();

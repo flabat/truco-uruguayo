@@ -28,7 +28,7 @@ export async function probarSalonEnVivo(pagina) {
       await p.route("**/api/jugador", r => r.fulfill({ json: { ...jugador, salonHabilitado: abierto } }));
       await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId: jugador.id, mesas: [{
         id: "b2268d21-befa-4169-ac76-4545a0888905", modo: "1v1", participantes: [],
-        mano: null, puntos: null, meta: 30, teToca: false, ultimaActividad: null,
+        mano: null, puntos: null, meta: 30, teToca: false, ultimaActividad: null, consecuenciaAbandono: "cancelar-sala",
       }] } }));
       await p.route(url => url.pathname === "/api/salon/mesas", async r => {
         vistaAmpliada = new URL(r.request().url()).searchParams.get("vista") === "2";
