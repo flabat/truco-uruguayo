@@ -11,7 +11,7 @@ const entorno = join(import.meta.dirname, "../../scripts/trabajo-entorno.sh");
 const temporal = () => mkdtempSync(join(tmpdir(), "truco-trabajo-"));
 
 test("cada ranura usa puertos propios, distintos de los predeterminados", () => {
-  const usados = new Set([8081, 8080, 3001, 4322, 18081, 18080]);
+  const usados = new Set([8081, 8080, 3001, 4322, 18081, 18080, 7880, 7881, 7882, 3478]);
   for (let ranura = 1; ranura <= RANURAS; ranura++) {
     for (const puerto of Object.values(puertos(ranura))) {
       assert.ok(!usados.has(puerto), `puerto repetido: ${puerto}`);
@@ -25,7 +25,8 @@ test("cada ranura usa puertos propios, distintos de los predeterminados", () => 
 test(".env.trabajo trae los puertos de la ranura y el proyecto Compose del issue", () => {
   const env = contenidoEnv("42", 3);
   for (const linea of ["WEB_PORT=8103", "OIDC_PORT=8203", "API_PORT=3103", "METRO_PORT=8303", "APP_WEB_PORT=8403", "TEST_PORT=4403",
-    "TEST_WEB_PORT=18503", "TEST_OIDC_PORT=18603", "COMPOSE_PROJECT_NAME=truco-issue-42"]) {
+    "TEST_WEB_PORT=18503", "TEST_OIDC_PORT=18603", "VOZ_PORT=7903", "VOZ_TCP_PORT=7913", "VOZ_UDP_PORT=7923", "VOZ_TURN_PORT=3483",
+    "COMPOSE_PROJECT_NAME=truco-issue-42"]) {
     assert.match(env, new RegExp(`^${linea}$`, "m"));
   }
 });
