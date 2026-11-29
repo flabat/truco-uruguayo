@@ -28,7 +28,7 @@ class DeployTest(unittest.TestCase):
         self.mock(d, "CONFIG", new=root / "production.env")
         (d.RELEASES / self.old).mkdir()
         (d.RELEASES / self.sha).mkdir()
-        self.head = self.mock(d, "main_head", return_value=self.sha)
+        self.head = self.mock(d, "published_version", return_value=("v1.1.0", self.sha))
         self.ci = self.mock(d, "verified", return_value=True)
         self.stage = self.mock(d, "stage", return_value=True)
         self.config = self.mock(d, "configured", return_value=True)
@@ -41,6 +41,45 @@ class DeployTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
+    def test_no_version_keeps_production(self):
+        d.point("current", d.RELEASES / self.old)
+        self.head.return_value = None
+        with patch("builtins.print"):
+            d.deploy()
+        self.ci.assert_not_called()
+        self.stage.assert_not_called()
+        self.compose.assert_not_called()
+        self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / self.old)
+
+    def test_untagged_merge_keeps_published_version(self):
+        d.deploy()
+        self.assertEqual(d.read_state(d.APPLIED), f"v1.1.0 {self.sha}")
+        self.stage.reset_mock()
+        self.compose.reset_mock()
+        # main avanzó sin etiqueta: la versión más alta sigue siendo la misma.
+        d.deploy()
+        self.stage.assert_not_called()
+        self.compose.assert_not_called()
+
+    def test_rollback_tags_an_earlier_commit_with_a_higher_version(self):
+        d.deploy()
+        self.head.return_value = ("v1.1.1", self.old)
+        d.deploy()
+        self.stage.assert_called_with("v1.1.1", self.old)
+        self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / self.old)
+        self.assertEqual((d.ROOT / "previous").resolve(), d.RELEASES / self.sha)
+        self.assertEqual(d.read_state(d.APPLIED), f"v1.1.1 {self.old}")
+
+    def test_new_tag_on_running_commit_republishes(self):
+        d.deploy()
+        self.compose.reset_mock()
+        self.head.return_value = ("v1.2.0", self.sha)
+        d.deploy()
+        self.stage.assert_called_with("v1.2.0", self.sha)
+        self.compose.assert_any_call(self.sha, "up", "-d", "--no-build", "--wait", "--wait-timeout",
+                                     "600", without_backup=False)
+        self.assertEqual(d.read_state(d.APPLIED), f"v1.2.0 {self.sha}")
+
     def test_failed_checks_never_stage(self):
         self.ci.return_value = False
         d.deploy()
@@ -50,13 +89,13 @@ class DeployTest(unittest.TestCase):
     def test_missing_launch_configuration_stages_only(self):
         self.config.return_value = False
         d.deploy()
-        self.stage.assert_called_once_with(self.sha)
+        self.stage.assert_called_once_with("v1.1.0", self.sha)
         self.backup.assert_not_called()
         self.compose.assert_not_called()
         self.assertFalse((d.ROOT / "current").exists())
 
     def test_superseded_build_never_switches(self):
-        self.head.side_effect = [self.sha, "c" * 40]
+        self.head.side_effect = [("v1.1.0", self.sha), ("v1.2.0", "c" * 40)]
         d.deploy()
         self.backup.assert_not_called()
         self.compose.assert_not_called()
@@ -72,8 +111,8 @@ class DeployTest(unittest.TestCase):
     def test_pause_and_resume_on_same_commit(self):
         pause = d.CONFIG.with_name("copias-pausadas")
         pause.touch()
-        for sha in (self.old, self.sha):
-            self.head.return_value = sha
+        for tag, sha in (("v1.0.0", self.old), ("v1.1.0", self.sha)):
+            self.head.return_value = (tag, sha)
             d.deploy()
             self.backup.assert_not_called()
             self.compose.assert_any_call(sha, "rm", "--stop", "--force", "backup", without_backup=True)
@@ -94,26 +133,38 @@ class DeployTest(unittest.TestCase):
                                      "600", without_backup=False)
         self.assertFalse((d.STATE / "copias-pausadas").exists())
 
-    def test_manual_release_holds_until_main_moves(self):
+    def test_manual_release_holds_until_a_new_version(self):
         d.point("current", d.RELEASES / self.old)
-        (d.STATE / "manual").write_text(f"{self.sha} {'c' * 40}-sucio\n")
+        (d.STATE / "manual").write_text(f"v1.1.0 {'c' * 40}-sucio\n")
         with patch("builtins.print"):
             d.deploy()
         self.ci.assert_not_called()
         self.compose.assert_not_called()
-        self.assertEqual(d.manual_release(self.sha), "c" * 40 + "-sucio")
-        # El siguiente merge vuelve a publicar main y retira la marca.
-        (d.STATE / "manual").write_text(f"{self.old} {'c' * 40}\n")
+        self.assertEqual(d.manual_release("v1.1.0"), "c" * 40 + "-sucio")
+        # La siguiente versión reemplaza la publicación manual y retira la marca.
+        (d.STATE / "manual").write_text(f"v1.0.0 {'c' * 40}\n")
         d.deploy()
         self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / self.sha)
         self.assertFalse((d.STATE / "manual").exists())
+
+    def test_removing_the_manual_mark_restores_the_running_commit(self):
+        d.deploy()
+        # `npm run vps` reemplazó los contenedores, marcó la versión y borró STATE/version.
+        (d.STATE / "manual").write_text(f"v1.1.0 {'c' * 40}\n")
+        (d.STATE / d.APPLIED).unlink()
+        (d.STATE / "manual").unlink()
+        self.compose.reset_mock()
+        d.deploy()
+        self.compose.assert_any_call(self.sha, "up", "-d", "--no-build", "--wait", "--wait-timeout",
+                                     "600", without_backup=False)
+        self.assertEqual(d.read_state(d.APPLIED), f"v1.1.0 {self.sha}")
 
     def test_retry_after_health_failure_preserves_pre_migration_backup(self):
         d.point("current", d.RELEASES / self.old)
         self.compose.side_effect = [None, RuntimeError("TLS")]
         with self.assertRaises(RuntimeError):
             d.deploy()
-        self.assertEqual((d.STATE / "pendiente").read_text().strip(), self.sha)
+        self.assertEqual((d.STATE / "pendiente").read_text().strip(), f"v1.1.0 {self.sha}")
         self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / self.old)
         self.compose.side_effect = None
         d.deploy()
@@ -152,11 +203,46 @@ class ChecksTest(unittest.TestCase):
         self.credential.unlink()
         with patch.object(d, "run") as run:
             with self.assertRaises(FileNotFoundError):
-                d.main_head()
+                d.published_version()
             self.credential.write_text("\n")
             with self.assertRaises(ValueError):
-                d.main_head()
+                d.published_version()
             run.assert_not_called()
+
+    def test_latest_annotated_semantic_version(self):
+        a, b, c, e = ("a" * 40, "b" * 40, "c" * 40, "e" * 40)
+        listing = "\n".join([
+            f"{a}\trefs/heads/main",
+            f"{e}\trefs/tags/v1.9.0", f"{b}\trefs/tags/v1.9.0^{{}}",
+            f"{e}\trefs/tags/v1.10.0", f"{c}\trefs/tags/v1.10.0^{{}}",
+            f"{a}\trefs/tags/v2.0.0",  # Liviana: sin línea de cambios.
+            f"{e}\trefs/tags/v3.0", f"{a}\trefs/tags/v3.0^{{}}",
+            f"{e}\trefs/tags/v03.0.0", f"{a}\trefs/tags/v03.0.0^{{}}",
+            f"{e}\trefs/tags/v4.0.0-rc1", f"{a}\trefs/tags/v4.0.0-rc1^{{}}",
+            f"{e}\trefs/tags/baraja-tatu-v1", f"{a}\trefs/tags/baraja-tatu-v1^{{}}",
+        ])
+        self.assertEqual(d.latest_version(listing), ("v1.10.0", c))
+        self.assertIsNone(d.latest_version(f"{a}\trefs/heads/main\n{a}\trefs/tags/v1.0.0"))
+
+    def test_published_version_requires_the_tag_on_main(self):
+        main, tagged = "a" * 40, "b" * 40
+        listing = f"{main}\trefs/heads/main\n{'e' * 40}\trefs/tags/v1.0.0\n{tagged}\trefs/tags/v1.0.0^{{}}\n"
+        output = subprocess.CompletedProcess([], 0, listing)
+        for status, ok in [("ahead", True), ("identical", True), ("behind", False), ("diverged", False)]:
+            with self.subTest(status=status), patch.object(d, "run", return_value=output), \
+                    patch.object(d, "github_api", return_value={"status": status}) as api:
+                if ok:
+                    self.assertEqual(d.published_version(), ("v1.0.0", tagged))
+                else:
+                    with self.assertRaises(ValueError):
+                        d.published_version()
+                api.assert_called_once_with(f"compare/{tagged}...{main}?per_page=1")
+        with patch.object(d, "run", return_value=subprocess.CompletedProcess([], 0, f"{main}\trefs/heads/main\n")), \
+                patch.object(d, "github_api") as api:
+            self.assertIsNone(d.published_version())
+            api.assert_not_called()
+        with patch.object(d, "run", return_value=subprocess.CompletedProcess([], 0, "")), self.assertRaises(ValueError):
+            d.published_version()
 
     def test_exact_successful_push_only(self):
         sha = "a" * 40
@@ -247,13 +333,36 @@ class ChecksTest(unittest.TestCase):
             releases = root / "releases"
             state.mkdir()
             releases.mkdir()
-            with patch.multiple(d, ROOT=root, STATE=state, RELEASES=releases, REMOTE=remote.as_uri()), patch.object(d,"compose") as compose:
-                sha = d.main_head()
-                self.assertTrue(d.stage(sha))
+            git = ["git", "-C", remote, "-c", "user.name=CI", "-c", "user.email=ci@example.test"]
+            subprocess.run([*git, "tag", "-a", "v1.0.0", "-m", "v1.0.0: prueba"], check=True)
+            # Un merge posterior sin etiqueta no cambia la versión.
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "sin etiqueta"], check=True)
+            with patch.multiple(d, ROOT=root, STATE=state, RELEASES=releases, REMOTE=remote.as_uri()), \
+                    patch.object(d, "github_api", return_value={"status": "ahead"}), patch.object(d,"compose") as compose:
+                tag, sha = d.published_version()
+                self.assertEqual(tag, "v1.0.0")
+                self.assertNotEqual(sha, subprocess.run(["git", "-C", remote, "rev-parse", "main"], check=True,
+                                                        capture_output=True, text=True).stdout.strip())
+                self.assertTrue(d.stage(tag, sha))
                 self.assertEqual((root/"staged"/"version").read_text(), "prueba")
                 self.assertEqual((root/"staged").resolve(), releases/sha)
                 self.assertEqual([call.args for call in compose.call_args_list],
                                  [(sha, "build"), (sha, "pull", "--ignore-buildable", "db", "identidad")])
+                self.assertEqual(compose.call_args_list[0].kwargs, {"build_only": True, "tag": "v1.0.0"})
                 compose.reset_mock()
-                self.assertTrue(d.stage(sha))
+                self.assertTrue(d.stage(tag, sha))
                 compose.assert_not_called()
+                # Otra etiqueta en el mismo commit reconstruye para grabarla en la API.
+                self.assertTrue(d.stage("v1.0.1", sha))
+                self.assertEqual(compose.call_args_list[0].kwargs, {"build_only": True, "tag": "v1.0.1"})
+
+    def test_build_records_the_tag_for_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(d, "RELEASES", Path(tmp)), \
+                patch.object(d, "run") as run:
+            d.compose("a" * 40, "build", build_only=True, tag="v1.2.3")
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["TRUCO_RELEASE"], env["TRUCO_ETIQUETA"], env["TRUCO_RAMA"], env["TRUCO_SUCIO"]),
+                             ("a" * 40, "v1.2.3", "main", "0"))
+            self.assertRegex(env["TRUCO_FECHA"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+            d.compose("a" * 40, "up")
+            self.assertNotIn("TRUCO_ETIQUETA", run.call_args.kwargs["env"])

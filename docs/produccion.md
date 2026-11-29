@@ -139,7 +139,13 @@ La publicación de producción abre el salón a todas las cuentas autenticadas y
 
 ## Publicación automática desde main
 
-El VPS consulta el repositorio privado cada tres minutos. Para el último commit de `main`, #399 reconoce la corrida exitosa de **Verificar el sitio** (`check.yml`) por el evento `push` a `main`. Después de un squash, abrí la corrida de ese push y comprobá que el SHA coincide con el commit integrado. La corrida de `pull_request` corresponde a un commit de integración previo. La decisión de aprobación del PR se documenta por separado. [Verificación remota del PR](../CONTRIBUTING.md#verificación-remota-del-pr)
+El VPS consulta el repositorio cada tres minutos y publica la **versión**: la etiqueta anotada `vX.Y.Z` más alta cuyo commit está en `main`. Integrar en `main` no cambia producción hasta que se etiqueta una versión. Las versiones se comparan como números (`v1.10.0` va después de `v1.9.0`). El temporizador ignora las etiquetas livianas, las que no tienen la forma exacta `vX.Y.Z` y, con un error en el registro, una versión cuyo commit no está en `main`. Mientras `main` no tenga ninguna versión, producción sigue como está. [Cómo se corta una versión](../CONTRIBUTING.md#publicar-una-versión)
+
+`GET /api/version` informa la etiqueta en `etiqueta`, el commit, `main` como rama y la fecha del build. Por ser un lanzamiento, la web y la app no muestran el pie de versión.
+
+Para volver atrás, etiquetá el commit de la versión anterior con un número más alto y una línea que diga a qué vuelve, por ejemplo `v1.4.1` sobre el commit de `v1.4.0` cuando falla `v1.5.0`. Las etiquetas publicadas no se mueven ni se borran: así cada número identifica un único commit, `GET /api/version` nunca repite un número con otro código, y el temporizador sólo tiene que elegir la versión más alta. El VPS reconstruye las imágenes con la etiqueta nueva aunque el commit ya haya corrido. Antes de volver atrás después de una migración que el binario anterior no soporta, seguí [Actualizar la aplicación](#actualizar-la-aplicación).
+
+Para el commit de la versión, #399 reconoce la corrida exitosa de **Verificar el sitio** (`check.yml`) por el evento `push` a `main`. Después de un squash, abrí la corrida de ese push y comprobá que el SHA coincide con el commit integrado. La corrida de `pull_request` corresponde a un commit de integración previo. La decisión de aprobación del PR se documenta por separado. [Verificación remota del PR](../CONTRIBUTING.md#verificación-remota-del-pr)
 
 Durante una caída de GitHub Actions, el mantenedor puede publicar el estado `verificado-local` en `success` después de cumplir el [respaldo completo](verificacion-linux.md#caída-de-github-actions) sobre el SHA exacto del squash. Reservá ese estado para la revisión que se comprobó localmente. Desde el checkout limpio de esa revisión, registrá en el PR los comandos y sus resultados y comprobá de nuevo la punta de `main` antes de publicar el estado.
 
@@ -175,7 +181,7 @@ install -d -m 700 /etc/truco-oriental
 )
 ```
 
-Para recuperar una instalación que aún consulta el repositorio de forma anónima, instalá el ejecutor y la unidad desde la revisión verificada siguiendo los comandos de instalación de abajo. Iniciá `truco-deploy.service` y comprobá que el SHA en `current` coincida con el push aprobado de `main`.
+Para recuperar una instalación que aún consulta el repositorio de forma anónima, instalá el ejecutor y la unidad desde la revisión verificada siguiendo los comandos de instalación de abajo. Iniciá `truco-deploy.service` y comprobá que el SHA en `current` coincida con el commit de la versión más alta.
 
 En el VPS de El Truco, `/opt/truco-oriental/staged` señala la revisión preparada. Si falta el dominio o el destino de copias, se detiene ahí. Para el primer lanzamiento, completá esos datos en el archivo protegido y asegurate de que el repositorio restic esté inicializado. Podés pausar el temporizador mientras configurás DNS y copias. En una shell de administrador:
 
@@ -190,9 +196,9 @@ systemctl start truco-deploy.timer
 systemctl start truco-deploy.service
 ```
 
-Antes de actualizar una base existente, la tarea guarda una copia. Comprueba otra vez el SHA de `main` antes del cambio. Compose espera la salud de los servicios y la API comprueba por HTTPS la web y el emisor de identidad. Sólo entonces se actualiza `/opt/truco-oriental/current`. `previous` conserva la versión anterior. Si falla el arranque después de una migración, el servicio reintenta el mismo commit conservando la copia previa. Durante la intervención, algunos contenedores pueden estar ya en la nueva versión. Para recuperar datos, seguí el procedimiento de restauración en volúmenes nuevos.
+Antes de actualizar una base existente, la tarea guarda una copia. Comprueba otra vez la versión antes del cambio. Compose espera la salud de los servicios y la API comprueba por HTTPS la web y el emisor de identidad. Sólo entonces se actualiza `/opt/truco-oriental/current`. `previous` conserva la versión anterior. `/var/lib/truco-deploy/version` registra la etiqueta y el commit que corren. Si falla el arranque después de una migración, el servicio reintenta la misma versión conservando la copia previa. Durante la intervención, algunos contenedores pueden estar ya en la nueva versión. Para recuperar datos, seguí el procedimiento de restauración en volúmenes nuevos.
 
-Consultá el próximo intento con `systemctl list-timers truco-deploy.timer` y su registro con `journalctl -u truco-deploy.service -n 80`. Para mantenimiento, pará el temporizador y esperá que termine cualquier ejecución en curso antes de actualizar manualmente. Para corregir una publicación, integrá la corrección o reversión mediante PR a `main`, o publicá una rama con [`npm run vps`](#publicar-una-rama-desde-la-mac).
+Consultá el próximo intento con `systemctl list-timers truco-deploy.timer` y su registro con `journalctl -u truco-deploy.service -n 80`. Para mantenimiento, pará el temporizador y esperá que termine cualquier ejecución en curso antes de actualizar manualmente. Para corregir una publicación, volvé a la versión anterior como se explica arriba, o integrá la corrección mediante PR a `main` y cortá una versión nueva. Para probar una rama antes, publicala con [`npm run vps`](#publicar-una-rama-desde-la-mac).
 
 En una máquina nueva, además de Docker con Compose, se usan Git, Python 3, GNU tar, flock y systemd. Partiendo del checkout verificado, instalá el ejecutor y activá el temporizador como administrador:
 
@@ -260,19 +266,19 @@ La construcción también graba la rama, la fecha y, si el commit tiene una etiq
    o pasalo en cada ejecución con `TRUCO_VPS=root@<host>`. `TRUCO_VPS_SSH` agrega opciones de `ssh`, por ejemplo `-p 2222`. Si la cuenta tiene `sudo` sin contraseña pero no está en el grupo `docker`, como `ubuntu` en las imágenes de OVH, `TRUCO_VPS_SUDO=1` corre cada orden remota con `sudo`.
 3. El VPS ya tiene `/etc/truco-oriental/production.env` de la [publicación automática](#publicación-automática-desde-main).
 
-### Qué queda en el VPS y cómo vuelve main
+### Qué queda en el VPS y cómo vuelve la versión
 
-Los archivos que Compose monta (`compose.production.yaml`, `infra/despliegue/imagenes.yaml` e `infra/produccion/`) quedan en `/opt/truco-oriental/manuales/<etiqueta>`. Se conservan las dos versiones manuales más recientes y sus imágenes. `/var/lib/truco-deploy/manual` guarda el commit de `main` que había al publicar y la etiqueta manual. Mientras `main` siga en ese commit, el temporizador deja la versión manual. Después del siguiente merge publica `main`, borra la marca y vuelve a la operación normal.
+Los archivos que Compose monta (`compose.production.yaml`, `infra/despliegue/imagenes.yaml` e `infra/produccion/`) quedan en `/opt/truco-oriental/manuales/<etiqueta>`. Se conservan las dos versiones manuales más recientes y sus imágenes. `/var/lib/truco-deploy/manual` guarda la versión `vX.Y.Z` más alta que había al publicar (`sin-version` si no había) y la etiqueta manual. Mientras no haya otra versión, el temporizador deja la publicación manual. Cuando se etiqueta una versión nueva, la publica, borra la marca y vuelve a la operación normal. Un merge a `main` sin etiqueta no la reemplaza.
 
-Para volver a `main` sin esperar un merge, ejecutá `npm run vps -- main`, o en el VPS como administrador:
+Para volver a la versión publicada sin esperar otra, en el VPS como administrador:
 
 ```sh
 rm /var/lib/truco-deploy/manual
 systemctl start truco-deploy.service
 ```
 
-Si `main` ya estaba publicado antes de la versión manual, `current` sigue apuntando a ese commit y el servicio no lo reconstruye: en ese caso usá `npm run vps -- main`.
+`npm run vps` borra `/var/lib/truco-deploy/version`, así que el servicio vuelve a arrancar la versión aunque `current` ya apunte a su commit.
 
 ### Ensayo local
 
-`bash scripts/vps-ensayo.sh` prueba el comando sin el VPS. Levanta un contenedor con sshd que usa el Docker local como si fuera el del servidor, publica el árbol completo con las copias pausadas y después sólo la web. Comprueba las etiquetas de las imágenes, que la API no se reinicie al publicar la web, la marca para el temporizador, la respuesta HTTPS de Caddy y la rama y el commit de `GET /api/version`. Al final reinicia los datos: sin el host exacto no borra nada, y con él deja la base vacía, con todas las migraciones y el esquema de identidad. Al terminar borra el proyecto, los volúmenes y las imágenes del ensayo. Las rutas del servidor se pueden cambiar con `TRUCO_VPS_RAIZ`, `TRUCO_VPS_ESTADO`, `TRUCO_VPS_ENV` y `TRUCO_VPS_PROYECTO`; en el VPS real no hace falta.
+`bash scripts/vps-ensayo.sh` prueba el comando sin el VPS. Levanta un contenedor con sshd que usa el Docker local como si fuera el del servidor, publica el árbol completo con las copias pausadas y después sólo la web. Comprueba las etiquetas de las imágenes, que la API no se reinicie al publicar la web, la marca con la versión desplazada para el temporizador, la respuesta HTTPS de Caddy y la rama y el commit de `GET /api/version`. Al final reinicia los datos: sin el host exacto no borra nada, y con él deja la base vacía, con todas las migraciones y el esquema de identidad. Al terminar borra el proyecto, los volúmenes y las imágenes del ensayo. Las rutas del servidor se pueden cambiar con `TRUCO_VPS_RAIZ`, `TRUCO_VPS_ESTADO`, `TRUCO_VPS_ENV` y `TRUCO_VPS_PROYECTO`; en el VPS real no hace falta.

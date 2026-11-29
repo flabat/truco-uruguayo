@@ -12,7 +12,7 @@ hace `docker compose up` en el VPS con TRUCO_RELEASE, la rama, la fecha y la
 etiqueta que muestra GET /api/version. El host sale de TRUCO_VPS o
 del alias `truco-vps` de ~/.ssh/config; nunca del repositorio. scripts/vps-ensayo.sh
 lo prueba contra un contenedor local con sshd. docs/produccion.md
-explica la preparación y cómo vuelve main.
+explica la preparación y cómo vuelve la versión publicada.
 
 Para sumar una opción: agregala en `parser()`, guardala en `Plan` dentro de
 `plan()` y usala en `remote_script()` (en el VPS) o en `deploy()` (local).
@@ -26,6 +26,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra/despliegue"))
+from desplegar import latest_version  # noqa: E402  La misma regla que el temporizador.
 
 ALIAS = "truco-vps"
 SERVICES = ("web", "api", "identidad", "backup")
@@ -54,7 +57,8 @@ class Plan:
     sha: str
     release: str  # Etiqueta de las imágenes y valor de TRUCO_RELEASE.
     services: tuple = SERVICES
-    main: str = ""  # main de origin al publicar: el temporizador espera a que cambie.
+    # Versión vX.Y.Z más alta de origin al publicar: el temporizador espera a que haya otra.
+    publicada: str = "sin-version"
     remote: Remote = field(default_factory=Remote)
     # Lo que publica GET /api/version (paquetes/cliente/src/version.ts).
     rama: str = ""
@@ -113,13 +117,15 @@ def plan(args, repo, env=os.environ):
     else:
         sha, dirty = resolve(repo, args.ref), False
     try:
-        main = out("git", "-C", repo, "ls-remote", "--exit-code", "origin", "refs/heads/main").split()[0]
+        listing = out("git", "-C", repo, "ls-remote", "--exit-code", "origin", "refs/heads/main", "refs/tags/v*")
     except subprocess.CalledProcessError:
-        sys.exit("No se pudo leer main en origin: el temporizador necesita saber qué commit desplaza esta versión.")
+        sys.exit("No se pudo leer origin: el temporizador necesita saber qué versión desplaza esta publicación.")
+    version = latest_version(listing)
     rama = args.ref or out("git", "-C", repo, "branch", "--show-current")
     etiqueta = "" if dirty else subprocess.run(["git", "-C", repo, "describe", "--exact-match", "--tags", sha],
                                                capture_output=True, text=True).stdout.strip()
-    return Plan(ref=args.ref, sha=sha, release=release_tag(sha, dirty), main=main,
+    return Plan(ref=args.ref, sha=sha, release=release_tag(sha, dirty),
+                publicada=version[0] if version else "sin-version",
                 services=("web",) if args.web else SERVICES, remote=Remote.from_env(env),
                 rama=rama, fecha=build_date(), etiqueta=etiqueta)
 
@@ -252,8 +258,10 @@ else
   dc up -d --no-build
   esperar $(dc config --services)
 fi
-printf '%s %s\\n' {q(plan_.main)} "$release" > {q(r.state + "/manual.next")}
+printf '%s %s\\n' {q(plan_.publicada)} "$release" > {q(r.state + "/manual.next")}
 mv {q(r.state + "/manual.next")} {q(r.state + "/manual")}
+# Ya no corre la versión del temporizador: al retirar la marca la vuelve a publicar.
+rm -f {q(r.state + "/version")}
 # Conservar las dos versiones manuales más nuevas y sus imágenes.
 ls -1t {q(r.root + "/manuales")} | tail -n +3 | while read -r old; do
   [ "$old" = "$release" ] && continue
