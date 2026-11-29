@@ -165,7 +165,7 @@ function MesaActiva({ id }: { id: string }) {
   };
 
   return (
-    <MesaPantalla mesa={mesaVisible} senas={senas} hojaCantos={hojaCantos} acciones={acciones} extra={extra}
+    <MesaPantalla mesa={mesaVisible} senas={senas} hojaCantos={hojaCantos} cantosBloqueados={bloqueada} acciones={acciones} extra={extra}
       rechazos={rechazos} conectada={conectada} eventos={eventos} liviano={liviano} hapticos={cargadas && preferencias.hapticos}
       aviso={<AvisoEspera esperas={recibida.esperas} modo={mesa.modo} reemplazar={reemplazar} />} />
   );
