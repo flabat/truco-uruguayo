@@ -3,55 +3,24 @@
 // app.json y el número de build de app.config.ts (la cantidad de commits). iOS compila y abre con
 // `expo run:ios --configuration Release` en el iPhone emparejado. Android compila con Gradle, firma con la clave de
 // subida de ~/.config/truco/android (la crea la primera vez), comprueba la firma e instala con adb.
-import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
-  type AppInstalada, appDeDevicectl, arquitectura, type ClaveDeSubida, entornoDeFirma, escribirPropiedades, hayQueDesinstalar, huellaDeApksigner, huellaDeKeytool,
-  leerArgumentos, leerPropiedades, nombreDelApk, type OpcionesInstalar, rutasDeFirma, ultimaVersion, USO,
+  type AppInstalada, appDeDevicectl, arquitectura, entornoDeFirma, hayQueDesinstalar, huellaDeApksigner, leerArgumentos, nombreDelApk,
+  type OpcionesInstalar, ultimaVersion, USO,
 } from "./app-instalar-opciones.ts";
-import { URL_VPS } from "./app-nativo-opciones.ts";
-import { adb, correr, type Destino, emulador, entornoUtf8, iphoneFisico, salida, sdkAndroid } from "./app-dispositivos.ts";
-import { numeroDeBuild } from "../app/app.config.ts";
-
-const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dirApp = join(raiz, "app");
-const config = process.env.TRUCO_CONFIG ?? join(homedir(), ".config", "truco");
-const cache = process.env.TRUCO_CACHE ?? join(homedir(), ".cache", "truco");
+import { adb, correr, type Destino, emulador, iphoneFisico, salida, sdkAndroid } from "./app-dispositivos.ts";
+import {
+  cache, comprobarBuildIos, type DatosApp, datosApp, dirApp, entornoRelease, firmaAndroid, regenerar, URL_VPS,
+} from "./app-release.ts";
 
 const inicio = performance.now();
 const decir = (texto: string) => console.log(`[app:instalar ${((performance.now() - inicio) / 1000).toFixed(1)} s] ${texto}`);
 
-interface DatosApp { version: string; build: number; bundle: string; paquete: string }
 interface Resultado { destino: Destino; abierta: boolean }
 
-function datosApp(): DatosApp {
-  const { version, ios, android } = JSON.parse(readFileSync(join(dirApp, "app.json"), "utf8")).expo as {
-    version: string; ios: { bundleIdentifier: string }; android: { package: string };
-  };
-  return { version, build: numeroDeBuild(), bundle: ios.bundleIdentifier, paquete: android.package };
-}
-
-/** El entorno de los builds: la API de producción incrustada en el JavaScript y prebuild sin preguntar por git. */
-const entornoRelease = (): NodeJS.ProcessEnv => ({ ...entornoUtf8(), EXPO_PUBLIC_API_URL: URL_VPS, EXPO_NO_GIT_STATUS: "1" });
-
-async function regenerar(plataforma: OpcionesInstalar["plataforma"], env: NodeJS.ProcessEnv) {
-  decir(`Regenero app/${plataforma} con expo prebuild --clean.`);
-  await correr("npx", ["expo", "prebuild", "--platform", plataforma, "--clean"], { cwd: dirApp, env });
-}
-
 // --- iOS ---
-
-/** El CFBundleVersion que dejó prebuild, para confirmar que el build lleva el número de commits. */
-function buildDeInfoPlist(): string | undefined {
-  const dirIos = join(dirApp, "ios");
-  const proyecto = readdirSync(dirIos).find(c => c !== "Pods" && existsSync(join(dirIos, c, "Info.plist")));
-  if (!proyecto) return undefined;
-  try { return salida("plutil", ["-extract", "CFBundleVersion", "raw", join(dirIos, proyecto, "Info.plist")]); } catch { return undefined; }
-}
 
 function appEnIphone(destino: Destino, bundle: string): AppInstalada | undefined {
   const dir = mkdtempSync(join(tmpdir(), "truco-devicectl-"));
@@ -70,9 +39,8 @@ async function instalarIos(opciones: OpcionesInstalar, app: DatosApp): Promise<R
   const destino = iphoneFisico(opciones.dispositivo);
   decir(`Destino: ${destino.nombre} (${destino.id})`);
   const env = entornoRelease();
-  await regenerar("ios", env);
-  const enPlist = buildDeInfoPlist();
-  if (enPlist !== String(app.build)) throw new Error(`Info.plist quedó con el build ${enPlist ?? "(ninguno)"} en vez de ${app.build}.`);
+  await regenerar("ios", env, decir);
+  comprobarBuildIos(app);
   const antes = appEnIphone(destino, app.bundle);
   try {
     // Con el UDID del iPhone, Expo compila firmado con el certificado Apple Development, instala y abre la app.
@@ -94,50 +62,11 @@ async function instalarIos(opciones: OpcionesInstalar, app: DatosApp): Promise<R
 
 // --- Android ---
 
-const keytool = () => {
-  const enJava = process.env.JAVA_HOME && join(process.env.JAVA_HOME, "bin", "keytool");
-  return enJava && existsSync(enJava) ? enJava : "keytool";
-};
-
 function apksigner(): string {
   const dir = join(sdkAndroid, "build-tools");
   const version = existsSync(dir) ? ultimaVersion(readdirSync(dir)) : undefined;
   if (!version) throw new Error(`No encontré build-tools en ${dir}. Instalalas con el SDK Manager de Android Studio.`);
   return join(dir, version, "apksigner");
-}
-
-/** keytool lee la contraseña de una variable de entorno (`-storepass:env`), así no aparece en la lista de procesos. */
-function keytoolConClave(args: string[], contrasena: string): string {
-  return execFileSync(keytool(), [...args, "-storepass:env", "TRUCO_CLAVE_SUBIDA"], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TRUCO_CLAVE_SUBIDA: contrasena },
-  });
-}
-
-function claveDeSubida(): ClaveDeSubida {
-  const rutas = rutasDeFirma(config);
-  const hayAlmacen = existsSync(rutas.almacen);
-  const hayPropiedades = existsSync(rutas.propiedades);
-  if (hayAlmacen && hayPropiedades) return leerPropiedades(readFileSync(rutas.propiedades, "utf8"));
-  if (hayAlmacen || hayPropiedades) {
-    throw new Error(`Falta ${hayAlmacen ? rutas.propiedades : rutas.almacen}. No creo otra clave para no pisar la que hay: `
-      + `recuperala de tu copia, o borrá ${rutas.carpeta} para empezar con una clave nueva.`);
-  }
-  mkdirSync(rutas.carpeta, { recursive: true, mode: 0o700 });
-  const clave: ClaveDeSubida = { alias: "subida", contrasena: randomBytes(24).toString("hex") };
-  writeFileSync(rutas.propiedades, escribirPropiedades(clave), { mode: 0o600, flag: "wx" });
-  try {
-    keytoolConClave([
-      "-genkeypair", "-storetype", "PKCS12", "-keystore", rutas.almacen, "-alias", clave.alias, "-keyalg", "RSA", "-keysize", "4096",
-      "-validity", "10000", "-dname", "CN=El Truco, O=El Truco, C=UY", "-keypass:env", "TRUCO_CLAVE_SUBIDA",
-    ], clave.contrasena);
-  } catch (e) {
-    rmSync(rutas.propiedades, { force: true });
-    rmSync(rutas.almacen, { force: true });
-    throw new Error(`keytool no pudo crear la clave de subida: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`);
-  }
-  chmodSync(rutas.almacen, 0o600);
-  decir(`Creé la clave de subida en ${rutas.carpeta}. Guardá una copia de esa carpeta fuera de la Mac.`);
-  return clave;
 }
 
 function instalarApk(destino: Destino, apk: string, paquete: string, reemplazar: boolean) {
@@ -160,13 +89,10 @@ async function instalarAndroid(opciones: OpcionesInstalar, app: DatosApp): Promi
   const destino = await emulador(opciones.dispositivo, decir);
   const abi = arquitectura(adb(destino.id, "shell", "getprop", "ro.product.cpu.abi"));
   decir(`Destino: ${destino.nombre} (${destino.id}, ${abi})`);
-  const clave = claveDeSubida();
-  const { almacen } = rutasDeFirma(config);
-  const huellaClave = huellaDeKeytool(keytoolConClave(["-list", "-v", "-keystore", almacen, "-alias", clave.alias], clave.contrasena));
-  if (!huellaClave) throw new Error(`No pude leer la huella de ${almacen}.`);
+  const { almacen, clave, huella: huellaClave } = firmaAndroid(decir);
 
   const env = entornoRelease();
-  await regenerar("android", env);
+  await regenerar("android", env, decir);
   await correr("./gradlew", ["app:assembleRelease", `-PreactNativeArchitectures=${abi}`], {
     cwd: join(dirApp, "android"), env: { ...env, ...entornoDeFirma(almacen, clave) },
   });

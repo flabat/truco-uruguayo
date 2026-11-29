@@ -45,7 +45,7 @@ Con este estado, los cuatro criterios se dan por confirmados. Solo los enlaces d
 | 5e · Fichas y privacidad | #408 | Autónoma; el responsable aprueba | — | Borradores de las fichas de App Store y Play, etiquetas de privacidad, seguridad de los datos, notas de revisión, lista de capturas, revisión de `/privacidad/` |
 | 5f · `/jugar/` con Expo | #407 | Autónoma hasta el PR; el responsable integra y despliega | 5a cerrada | La exportación pasa de `/app/` a `/jugar/`, los enlaces viejos siguen andando y se retira la pantalla Astro |
 | Build Release local | #390 | Autónoma | #384 (PR #400) | `npm run app:instalar -- ios\|android` con firma local |
-| Distribución a testers | #394 | Necesita cuentas | #390, cuentas | `eas.json`, `eas build --local`, envío a TestFlight y a la prueba de Play, EAS Update |
+| Distribución a testers | #394 | Necesita cuentas | #390, cuentas | `npm run app:subir`: archivo de Xcode subido a TestFlight y `.aab` para la prueba de Play, sin EAS ni OTA (decisión del 2026-11-29 en #394) |
 | Subida a las tiendas | — | Responsable | 5b, 5d, 5e, #394, cuentas | Primer build en TestFlight y en la prueba cerrada de Play; fichas cargadas |
 
 5a, 5b, 5c, 5d y 5e corren en paralelo. Los conflictos posibles son pocos y se resuelven al integrar:
