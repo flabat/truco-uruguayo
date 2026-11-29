@@ -71,6 +71,8 @@ El responsable eligió **LiveKit autoalojado**. Es el único producto terminado 
 - Hay una sala de LiveKit por mesa, nombrada por el ID de la mesa. Nunca hay una sala por equipo.
 - La identidad en la sala es el asiento (`asiento-<n>`), y el nombre visible es el mismo que muestra la mesa. Los IDs de cuenta no salen del servidor, igual que en la [vista espectadora](../../multijugador/salon-en-vivo/adr/0002-vista-espectadora.md). Si la misma persona entra desde otro dispositivo, LiveKit reemplaza la conexión anterior con esa identidad, y la voz pasa al dispositivo nuevo. *(Decisión de diseño.)*
 - El token solo permite unirse a esa sala, publicar el micrófono y suscribirse. No permite publicar otras fuentes, datos ni metadatos propios.
+- Los metadatos del token llevan una firma opaca de mesa, asiento y jugador, derivada del secreto de LiveKit. Así una conexión queda atada a la persona que ocupa el asiento, no solo al número del asiento, que se reutiliza cuando alguien deja la mesa antes del reparto.
+- Solo la API crea salas (`auto_create: false`): un token viejo no revive una sala cerrada.
 - La sala no admite más participantes que asientos tiene la mesa (2, 4 o 6). Se cierra sola cuando queda vacía unos minutos.
 - Después del cierre del chico, la voz sigue disponible durante los mismos 30 minutos de sobremesa que usa Discord. Pasado ese plazo, la API rechaza tokens nuevos y cierra la sala. *(Decisión de diseño.)*
 
@@ -104,7 +106,8 @@ El responsable eligió **LiveKit autoalojado**. Es el único producto terminado 
   - Cuando el asiento tiene salida o se cede ([partidas.ts:277-283](../../../api/partidas.ts)), se saca a `asiento-<n>` de la sala.
   - Con la baja de cuenta o el cierre de sesión (donde hoy se llama a `vivo.cerrarJugador`), se lo saca de las salas de las mesas donde está sentado.
   - Con la mesa cancelada o la sobremesa vencida, se cierra la sala.
-  - La revocación es de mejor esfuerzo: si falla, se registra y el juego sigue. Volver a entrar es imposible porque `leerMesa` ya no devuelve el asiento.
+  - La revocación es de mejor esfuerzo: si falla, se registra y el juego sigue.
+  - No alcanza con que `leerMesa` deje de dar tokens: quien salió conserva uno válido, porque LiveKit no lo invalida al sacarlo y le renueva el token mientras está conectado. Por eso cada entrada (webhook `participant_joined`), cada revisión de la mesa y cada reconciliación comparan la firma de los metadatos con el ocupante actual. Si el asiento quedó libre o es de otra persona, la conexión sale de la sala y la mesa no la marca. *(Corrección tras la revisión final de la Parte B.)*
 - Si la voz está apagada, mal configurada o caída, la ruta lo explica con un estado claro. El resto de la mesa no se entera.
 - **Quién está en la voz.**
   - LiveKit le avisa a la API con webhooks firmados cada vez que alguien entra o sale y cuando se cierra una sala.
