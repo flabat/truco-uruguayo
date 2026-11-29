@@ -2,6 +2,7 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { origenValido } from "./sesion.ts";
+import { cierreLimiteVivo, motivoLimiteVivo, sinLimites, type Limites } from "./limites.ts";
 
 const protocolo = "truco.v1";
 const ruta = /^\/api\/mesas\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/vivo$/i;
@@ -32,6 +33,7 @@ interface Conexion {
   req: IncomingMessage;
   mesa: string;
   jugador: string;
+  ip: string;
   respondePing: boolean;
 }
 function httpError(socket: Duplex, estado: number) {
@@ -53,12 +55,27 @@ function enviar(ws: WebSocket, mensaje: object) {
   else ws.send(JSON.stringify(mensaje));
 }
 
-export function crearVivo(server: Server, web: URL, servicios: ServiciosVivo) {
+export function crearVivo(server: Server, web: URL, servicios: ServiciosVivo, limites: Pick<Limites, "ipCliente" | "vivo"> = sinLimites) {
   const wss = new WebSocketServer({
     noServer: true, maxPayload: 8192, clientTracking: false, handleProtocols: protocolos => protocolos.has(protocolo) && protocolo,
   });
   const mesas = new Map<string, Set<Conexion>>();
+  // Conexiones abiertas por jugador y por IP, para el tope de conexiones simultáneas (#520).
+  const porJugador = new Map<string, number>();
+  const porIp = new Map<string, number>();
   let cerrado = false;
+
+  const sumar = (cuenta: Map<string, number>, clave: string, cambio: number) => {
+    const total = (cuenta.get(clave) ?? 0) + cambio;
+    if (total > 0) cuenta.set(clave, total);
+    else cuenta.delete(clave);
+  };
+  function excede(jugador: string, ip: string): keyof typeof motivoLimiteVivo | null {
+    const { porJugador: maxJugador, porIp: maxIp } = limites.vivo;
+    if (maxIp > 0 && (porIp.get(ip) ?? 0) >= maxIp) return "ip";
+    if (maxJugador > 0 && (porJugador.get(jugador) ?? 0) >= maxJugador) return "jugador";
+    return null;
+  }
 
   async function sigueEnLaMesa(conexion: Conexion) {
     const jugador = await servicios.autenticar(conexion.req);
@@ -85,13 +102,24 @@ export function crearVivo(server: Server, web: URL, servicios: ServiciosVivo) {
   }
 
   function conectar(ws: WebSocket, req: IncomingMessage, mesa: string, jugador: string) {
-    const c: Conexion = { ws, req, mesa, jugador, respondePing: true };
+    ws.on("error", () => ws.terminate());
+    const ip = limites.ipCliente(req);
+    // El cliente lee el código y el motivo del cierre: el navegador no deja leer un 429 durante el upgrade.
+    const exceso = excede(jugador, ip);
+    if (exceso) {
+      console.warn(`Tope de conexiones en vivo por ${exceso === "ip" ? "IP" : "jugador"} superado: ${exceso === "ip" ? ip : jugador}.`);
+      return ws.close(cierreLimiteVivo, motivoLimiteVivo[exceso]);
+    }
+    const c: Conexion = { ws, req, mesa, jugador, ip, respondePing: true };
     const grupo = mesas.get(mesa) ?? new Set<Conexion>();
     mesas.set(mesa, grupo);
     grupo.add(c);
+    sumar(porJugador, jugador, 1);
+    sumar(porIp, ip, 1);
     ws.on("pong", () => { c.respondePing = true; });
-    ws.on("error", () => ws.terminate());
     ws.on("close", () => {
+      sumar(porJugador, jugador, -1);
+      sumar(porIp, ip, -1);
       grupo.delete(c);
       if (!grupo.size) mesas.delete(mesa);
       // Sin otra conexión del jugador, la mesa puede quedar esperándolo: el resto relee su vista.
