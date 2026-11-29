@@ -3,10 +3,10 @@
 //
 // Modo "humanos": cada mesa tiene un jugador simulado y computadoras en el resto de los asientos. El jugador
 // mira la mesa por WebSocket, relee su vista en cada aviso y juega una acción legal al azar después de pensar.
-// Al cerrar el chico abre otra mesa. Modo "computadoras": las mesas son ensayos entre computadoras que crea
-// el orquestador; acá solo se miran desde el salón.
-// En los dos modos, cada mesa tiene espectadores que consultan /api/salon/mesas/<id> cada dos segundos con
-// If-None-Match, igual que el visor de la app: un espectador no usa WebSocket.
+// Al cerrar el chico abre otra mesa. Cada mesa tiene espectadores que consultan /api/salon/mesas/<id> cada dos
+// segundos con If-None-Match, igual que el visor de la app: un espectador no usa WebSocket.
+// Modo "computadoras": el orquestador crea ensayos entre computadoras, que no pueden ser públicos. Nadie los
+// mira, así que el cliente sólo marca el tiempo; la carga sale de juego.inferencias.
 import { readFileSync, writeFileSync } from "node:fs";
 import { Agent, request } from "node:https";
 import { randomUUID } from "node:crypto";
@@ -114,6 +114,8 @@ const activas = new Set();
 function jugarChico(sesion, indice) {
   return crearMesa(sesion, indice).then(id => new Promise(resolve => {
     const raiz = `/api/mesas/${id}`;
+    const dadas = new Set();
+    const miAsiento = 0; // Quien crea la mesa se sienta en el asiento 0.
     let ws, leyendo = false, pendiente = false, programado = false, enviado = null, finDeJugada = null, cerrado = false;
     let refresco;
     const terminar = () => {
@@ -149,20 +151,31 @@ function jugarChico(sesion, indice) {
         return terminar();
       }
       const vista = partida.vista;
-      // Al pie, la computadora compañera espera la indicación del humano: el jugador simulado la deja pasar.
+      // Al pie, si la computadora compañera espera la indicación del humano, el jugador simulado la deja pasar.
+      // Si la vista le ofrece una frase para un compañero, la da una vez por vuelta, como alguien atento: la
+      // computadora puede esperarla aunque la vista no lo marque.
       const esperando = partida.pie?.esperando;
+      const clave = d => `${partida.manoNumero}:${partida.pie.vuelta}:${d}`;
+      const frase = partida.pie?.pie === miAsiento && partida.pie.opciones?.find(op => op.frases?.length && !dadas.has(clave(op.destinatario)));
       const reparte = vista?.resultado && partida.ganadorPartida == null;
       const juega = vista && !vista.resultado && vista.legales?.length;
-      if (esperando === undefined && !reparte && !juega) return;
+      if (esperando === undefined && !reparte && !juega && !frase) return;
       if (finDeJugada !== null) { medir("esperaComputadora", performance.now() - finDeJugada); finDeJugada = null; }
       programado = true;
       setTimeout(() => {
         programado = false;
         if (cerrado || ws.readyState !== WebSocket.OPEN) return;
         const id = randomUUID(), version = partida.version;
-        const comando = esperando !== undefined
-          ? { tipo: "indicacion", id, version, indicacion: { destinatario: esperando, frase: "sin-indicacion", vuelta: partida.pie.vuelta } }
-          : reparte ? { tipo: "siguiente", id, version } : { tipo: "accion", id, version, accion: accionAlAzar(vista) };
+        let comando;
+        if (esperando !== undefined) {
+          comando = { tipo: "indicacion", id, version, indicacion: { destinatario: esperando, frase: "sin-indicacion", vuelta: partida.pie.vuelta } };
+        } else if (reparte || juega) {
+          comando = reparte ? { tipo: "siguiente", id, version } : { tipo: "accion", id, version, accion: accionAlAzar(vista) };
+        } else {
+          dadas.add(clave(frase.destinatario));
+          comando = { tipo: "indicacion", id, version,
+            indicacion: { destinatario: frase.destinatario, frase: frase.frases[0], vuelta: partida.pie.vuelta } };
+        }
         enviado = { id, t: performance.now(), tipo: comando.tipo };
         ws.send(JSON.stringify(comando));
       }, azar(pensarMin, pensarMax));
@@ -232,18 +245,6 @@ async function espectador(indice, sesion, elegir) {
   }
 }
 
-// Directorio del salón (modo computadoras): lo consulta cada 15 s, como la pantalla del salón.
-let directorio = [];
-async function salon(sesion) {
-  while (!terminando) {
-    try {
-      const r = await api(sesion, "GET", "/api/salon/mesas?vista=2");
-      directorio = r.mesas.filter(m => m.origen === "humana").map(m => m.id);
-    } catch { /* Ya contado. */ }
-    await esperar(15_000);
-  }
-}
-
 function percentiles(valores) {
   if (!valores.length) return null;
   const v = [...valores].sort((a, b) => a - b);
@@ -255,7 +256,7 @@ function resumen() {
   const segundos = (Date.now() - inicio) / 1000;
   return {
     modo: o.modo, mesas, espectadoresPorMesa, pensarMs: [pensarMin, pensarMax], segundos: Math.round(segundos),
-    mesasActivas: activasAlFinal ?? (o.modo === "humanos" ? activas.size : directorio.length), ...cuentas,
+    mesasActivas: activasAlFinal ?? activas.size, ...cuentas,
     jugadasPorSegundo: +(cuentas.jugadas / segundos).toFixed(2),
     latenciasMs: Object.fromEntries(Object.entries(muestras).map(([k, v]) => [k, percentiles(v)])),
     latenciasEstablesMs: Object.fromEntries(Object.entries(estables).map(([k, v]) => [k, percentiles(v)])),
@@ -271,11 +272,6 @@ if (o.modo === "humanos") {
   for (let i = 0; i < mesas * espectadoresPorMesa; i++) {
     tareas.push(espectador(i, sesiones[mesas + i], () => { const l = ids(); return l[i % mesas] ?? l[i % (l.length || 1)]; }));
   }
-} else {
-  tareas.push(salon(sesiones[0]));
-  for (let i = 0; i < mesas * espectadoresPorMesa; i++) {
-    tareas.push(espectador(i, sesiones[1 + i], () => directorio.length ? directorio[i % directorio.length] : undefined));
-  }
 }
 const progreso = setInterval(() => {
   const r = resumen();
@@ -284,7 +280,7 @@ const progreso = setInterval(() => {
     + ` espectador p95 ${r.latenciasMs.espectador?.p95 ?? "-"} ms, errores ${[...errores.values()].reduce((a, b) => a + b, 0)}`);
 }, 30_000);
 await esperar(duracion);
-activasAlFinal = o.modo === "humanos" ? activas.size : directorio.length;
+activasAlFinal = activas.size;
 terminando = true;
 clearInterval(progreso);
 await Promise.race([Promise.allSettled(tareas), esperar(15_000)]);

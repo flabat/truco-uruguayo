@@ -100,8 +100,9 @@ node -e '
 ' "$cuentas" "$salida/sesiones.json" | sql > /dev/null
 creador=$(sql -c "SELECT id FROM juego.jugadores WHERE emisor='urn:truco:carga' AND sujeto='carga-1'")
 
-# Modo computadoras: ensayos entre computadoras por la misma ruta que crearEnsayo (api/ensayos.ts), públicos para
-# que el salón los muestre. Al terminar un chico se repone otra mesa, así siempre hay $mesas en juego.
+# Modo computadoras: ensayos entre computadoras por la misma ruta que crearEnsayo (api/ensayos.ts). Un ensayo no
+# puede ser público (mesas_publicacion_check), así que nadie lo mira: el modo mide el trabajador de turnos de
+# computadora sin pausas. Al terminar un chico se repone otra mesa, así siempre hay $mesas en juego.
 activas() { sql -c "SELECT count(*) FROM juego.mesas WHERE solo_computadoras AND cupo_exhibicion IS NULL AND NOT ensayo_terminado"; }
 reponer() {
   local faltan=$((mesas - $(activas)))
@@ -112,13 +113,13 @@ reponer() {
     const pool = new pg.Pool();
     const [faltan, creador] = process.argv.slice(1);
     for (let i = 0; i < Number(faltan); i++) {
-      const id = await crearEnsayo(pool, i % 2 ? "pairs-private-senas" : "duel", creador);
-      await pool.query("UPDATE juego.mesas SET publica=true WHERE id=$1", [id]);
+      await crearEnsayo(pool, i % 2 ? "pairs-private-senas" : "duel", creador);
     }
     await pool.end();' "$faltan" "$creador"
 }
 if [[ $modo == computadoras ]]; then
   reponer
+  espectadores=0
   (while sleep 15; do reponer || true; done) & pids+=($!)
 fi
 

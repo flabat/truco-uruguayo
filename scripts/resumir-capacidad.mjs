@@ -49,7 +49,11 @@ export function resumir(carpeta, recursos = "") {
     const m = /(No se pudo[^.]*|Error[^\n]{0,80}|error[^\n]{0,80})/.exec(l);
     if (m) fallasApi.set(m[1], (fallasApi.get(m[1]) ?? 0) + 1);
   }
-  const errores = Object.values(cliente.errores ?? {}).reduce((a, b) => a + b, 0);
+  // "WS error: …" es el rechazo de una elección del jugador simulado (una indicación que llegó tarde, por
+  // ejemplo): el servidor respondió bien. Se informa aparte y no cuenta como falla de capacidad.
+  const todos = Object.entries(cliente.errores ?? {});
+  const rechazos = todos.filter(([k]) => k.startsWith("WS error: "));
+  const errores = todos.filter(([k]) => !k.startsWith("WS error: ")).reduce((a, [, v]) => a + v, 0);
   const operaciones = (cliente.jugadas ?? 0) + (cliente.repartos ?? 0) + (cliente.lecturas ?? 0)
     + (cliente.consultasEspectador ?? 0) + (cliente.mesasCreadas ?? 0);
   // El veredicto usa el régimen estable (sin la rampa de altas) cuando la corrida lo tiene.
@@ -98,10 +102,15 @@ export function resumir(carpeta, recursos = "") {
     "",
     `Jugadas humanas: ${cliente.jugadas ?? 0} (${cliente.jugadasPorSegundo ?? 0}/s), repartos ${cliente.repartos ?? 0}, chicos terminados ${cliente.chicos ?? 0},`
       + ` mesas creadas ${cliente.mesasCreadas ?? 0}, mesas activas al final ${cliente.mesasActivas ?? 0}.`,
+    ...(cliente.modo === "humanos" && cliente.segundos ? [`Ritmo por mesa: ${(60 * (cliente.jugadas ?? 0) / cliente.segundos / cliente.mesas).toFixed(1)}`
+      + " jugadas humanas por minuto. Si al sumar mesas baja, el servidor ya no da abasto aunque las latencias pasen."] : []),
     `Inferencias: ${totalInf} (${minutos ? (totalInf / (minutos * 60)).toFixed(1) : 0}/s), con respaldo ${totalResp}`
       + `${totalResp ? ` (${inferencias.filter(i => i.motivos).map(i => `${i.modo}: ${i.motivos}`).join("; ")})` : ""}.`,
+    ...(cliente.modo === "computadoras" && totalInf ? [`Cada ensayo juega en promedio una decisión cada`
+      + ` ${(cliente.mesas / (totalInf / (minutos * 60))).toFixed(1)} s: el trabajador de turnos atiende una mesa por vez.`] : []),
     `Consultas de espectador: ${cliente.consultasEspectador ?? 0}, 304: ${cliente.noModificadas ?? 0}. Desconexiones WebSocket: ${cliente.desconexiones ?? 0}.`,
-    `Errores del cliente: ${errores}${errores ? " — " + Object.entries(cliente.errores).map(([k, v]) => `${k}: ${v}`).join("; ") : ""}.`,
+    `Errores del cliente: ${errores}${errores ? " — " + todos.filter(([k]) => !k.startsWith("WS error: ")).map(([k, v]) => `${k}: ${v}`).join("; ") : ""}.`,
+    `Elecciones rechazadas por el servidor: ${rechazos.reduce((a, [, v]) => a + v, 0)}${rechazos.length ? " — " + rechazos.map(([k, v]) => `${k.slice(10)} (${v})`).join("; ") : ""}.`,
     `Mensajes de error de la API: ${[...fallasApi].map(([k, v]) => `${k} (${v})`).join("; ") || "ninguno"}.`,
     "",
   ].filter(x => x !== false).join("\n");

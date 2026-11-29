@@ -63,3 +63,12 @@ test("el veredicto usa el régimen estable y deja la rampa de altas a la vista",
   assert.match(texto, /\*\*aguanta\*\*/);
   assert.match(texto, /\| Jugada por WebSocket, del envío a la confirmación \| 133 \/ 400 \/ 410 \/ 420 \| 1000 \/ 3000 \/ 3010 \/ 3020 \|/);
 });
+
+test("el rechazo de una elección del jugador simulado no es una falla de capacidad", () => {
+  const texto = resumir(corrida({ ...base, "cliente.json": cliente({
+    errores: { "WS error: No podés dar esa indicación en esta vuelta.": 239 },
+  }) }));
+  assert.match(texto, /\*\*aguanta\*\*/);
+  assert.match(texto, /Errores del cliente: 0\./);
+  assert.match(texto, /Elecciones rechazadas por el servidor: 239 — No podés dar esa indicación en esta vuelta\. \(239\)/);
+});
