@@ -1,6 +1,6 @@
 // Ejecutar desde api con node --input-type=module en una base descartable.
-// El modo simulado monta las rutas de la mesa con las salas de LiveKit en memoria.
-// El modo real («real») usa el servicio voz de Compose con VOZ_PROPIA_HABILITADA=1.
+// Sin argumentos (modo simulado) monta las rutas de la mesa con las salas de LiveKit en memoria.
+// «preparar» y «comprobar» usan la API y el servicio voz reales: los ejecuta scripts/verificar-voz-propia-real.sh.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -9,7 +9,8 @@ import { configLiveKit, crearSalas } from "./livekit.ts";
 import { crearRutasMesas } from "./mesas.ts";
 import { crearVozPropia } from "./voz-propia.ts";
 
-const real = process.argv[2] === "real";
+const modo = process.argv[2] ?? "simulado";
+const real = modo !== "simulado";
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
 const origen = new URL(process.env.WEB_ORIGIN);
 const config = real ? configLiveKit() : {
@@ -48,8 +49,9 @@ async function servir(rutas) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   return { server, base: "http://127.0.0.1:" + server.address().port };
 }
-const conVoz = await servir(rutasConVoz);
-const sinVoz = await servir(rutasSinVoz);
+// En los modos reales, las rutas son las del server.ts que corre en el mismo contenedor.
+const conVoz = real ? { server: null, base: "http://127.0.0.1:" + (process.env.PORT ?? 3001) } : await servir(rutasConVoz);
+const sinVoz = real ? { server: null } : await servir(rutasSinVoz);
 const emisor = "ensayo-voz-propia-" + randomUUID();
 
 async function persona() {
@@ -177,17 +179,63 @@ async function probarPresencia() {
   assert.deepEqual([...vozPropia.enVoz(id)], []);
 }
 
+/** Real, primera parte: la API crea la sala en LiveKit y LiveKit acepta sus tokens. Imprime los datos de la mesa. */
+async function prepararReal() {
+  const mesa = await mesaDeDos();
+  const ajeno = await persona();
+  assert.equal((await post(conVoz.base, mesa.ruta + "/voz-propia", ajeno.cookie)).status, 404);
+  const jugadores = [];
+  for (const p of [mesa.a, mesa.b]) {
+    const asiento = (await leer(conVoz.base, mesa.ruta, p.cookie)).miAsiento;
+    const r = await post(conVoz.base, mesa.ruta + "/voz-propia", p.cookie);
+    assert.equal(r.status, 200);
+    const validado = await fetch(new URL("/rtc/validate?access_token=" + encodeURIComponent(r.body.token), config.interna));
+    assert.equal(validado.status, 200, "LiveKit rechazó el token que emitió la API");
+    jugadores.push({ ...p, asiento });
+  }
+  assert.ok((await salas.listar()).includes("mesa-" + mesa.id), "La API no creó la sala en LiveKit");
+  return { id: mesa.id, ruta: mesa.ruta, sala: "mesa-" + mesa.id, jugadores };
+}
+
+async function esperar(condicion, ms, mensaje) {
+  const fin = Date.now() + ms;
+  while (Date.now() < fin) {
+    if (await condicion()) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  assert.fail(mensaje);
+}
+
+/** Real, segunda parte: con los dos asientos en la sala, los webhooks firmados marcan la presencia y la revisión saca al cedido. */
+async function comprobarReal({ id, ruta, sala, jugadores: [a, b] }) {
+  const enVoz = async () => JSON.stringify((await leer(conVoz.base, ruta, a.cookie)).asientos
+    .filter(asiento => asiento.enVoz).map(asiento => asiento.asiento).sort());
+  await esperar(async () => await enVoz() === JSON.stringify([a.asiento, b.asiento].sort()), 30_000,
+    "Los webhooks de LiveKit no marcaron a los dos asientos en la voz");
+  await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [id, b.id]);
+  await esperar(async () => !(await salas.participantes(sala)).includes("asiento-" + b.asiento), 45_000,
+    "La revisión no sacó de la sala al asiento cedido");
+  await esperar(async () => await enVoz() === JSON.stringify([a.asiento]), 15_000,
+    "La vista sigue mostrando en la voz al asiento cedido");
+}
+
 let fallo = false;
 try {
-  await probarToken();
-  await probarCancelada();
-  if (sim) await probarPresencia();
-  console.log("ok voz propia" + (real ? " con LiveKit" : " simulada"));
+  if (modo === "preparar") console.log(JSON.stringify(await prepararReal()));
+  else if (modo === "comprobar") {
+    await comprobarReal(JSON.parse(process.argv[3]));
+    console.log("ok voz propia con LiveKit");
+  } else {
+    await probarToken();
+    await probarCancelada();
+    await probarPresencia();
+    console.log("ok voz propia simulada");
+  }
 } catch (e) {
   fallo = true;
   console.error("Falló la verificación de la voz propia:", e instanceof assert.AssertionError ? e.message : String(e?.message));
 } finally {
-  for (const { server } of [conVoz, sinVoz]) await new Promise(resolve => server.close(resolve));
+  for (const { server } of [conVoz, sinVoz]) if (server) await new Promise(resolve => server.close(resolve));
   await pool.end();
 }
 if (fallo) process.exitCode = 1;
