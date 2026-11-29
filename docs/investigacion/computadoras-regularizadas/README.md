@@ -380,6 +380,8 @@ Pasan los dos. La regla de activación, fijada antes de las puertas, elige al de
 | `triples-pie` | Tercetos al pie 1 | `5159eb12687e` | Tercetos A, iteración 2520 | 01:25 |
 | `duel` | Duelo 3 | `5ddfce0cc19f` | Duelo C, iteración 4300; reemplaza a Duelo 2 (`2cefef8e30b7`) | 06:00 |
 
+Desde #487 los modelos se nombran por generación: «Duelo 3» se muestra como **Ibirapitá · D3.0**, «Parejas al pie 1» como **Ibirapitá · P3.0**, «Tercetos al pie 1» como **Ibirapitá · T3.0** y Duelo 2 como **Coronilla · D2.0**.
+
 Dos ensayos en el VPS, uno al pie y otro de duelo, jugaron chicos completos de parejas, tercetos y duelo y comprobaron que cada decisión de la computadora usó el pin activado, sin respaldo. Los pesos y los artefactos quedan en `runs/regularized/` de la Mac y en `juego.artefactos` del VPS.
 
 **Duelo.** El artefacto `truco-regularized-v1` es servible por `api/actor-registry.ts` y entra en la imagen de la API. Duelo C está en `runs/regularized/candidates/duel-c-pick.json` y su campeonato oficial, aprobado, en `runs/regularized/campeonato-duel-c/`. Ojo: `rollback duel` borra la activación y deja a V1, no a Duelo 2. Para volver a Duelo 2, Duelo 2 sigue registrado en `juego.artefactos`:

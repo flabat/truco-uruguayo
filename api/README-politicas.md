@@ -24,11 +24,30 @@ El campeonato puede usar `playMatchAsync` de `training/arena/index.ts` con un re
 
 ## Nombre y fecha que ve el jugador
 
-Para publicar un modelo registrado, ejecutá `policyctl.ts activate <formato> <PIN>`. Al activarlo por primera vez, PostgreSQL le asigna un nombre según la modalidad y el número de edición, y guarda la fecha de ese día en Uruguay. Por ejemplo, el sucesor de Ceibo Duelo se muestra como **Duelo 2**. La publicación se confirma en la misma transacción que la activación, también cuando se activan varios modelos directamente en SQL.
+Cada modelo se muestra con el apodo de su generación y un código, por ejemplo **Ibirapitá · D3.0**. Debajo va un identificador de 8 caracteres, el principio del PIN. El PIN completo queda en `juego.publicaciones_modelo` y en la salida de `policyctl.ts register` (#487).
 
-Cada mesa muestra la edición correspondiente a su PIN. Si cambiás el campeón, revertís la activación o volvés a activar uno anterior, la mesa conserva ese nombre y la fecha original. Para consultar o copiar el PIN completo, abrí el nombre en el pie.
+- **Generación:** el método de entrenamiento, común a todas las mesas. Sale del `kind` del artefacto por `juego.tipos_modelo`. Los artefactos de duelo anteriores no tienen `kind` y se reconocen por su `schema`.
+- **Letra:** la clave de la mesa. D duelo, P parejas al pie, T tercetos al pie, PS parejas con señas privadas, PN parejas sin señas, PP parejas con señas públicas y TN tercetos sin pie.
+- **Revisión:** cuenta, desde 0, los modelos de la misma generación publicados en la misma clave.
 
-Las primeras ediciones documentadas son **Ceibo Duelo**, **Ceibo Parejas** y **Ceibo Parejas con señas**, publicadas el 20 de noviembre de 2026. Para las ediciones anteriores con fecha desconocida, el pie indica «Fecha sin registrar». Los bots integrados conservan sus fechas documentadas: Práctica v1 el 18 de noviembre de 2026, y Clásico v1 y Clásico de tercetos v1 el 19. [Activación de Ceibo](https://github.com/flabat/truco-uruguayo/issues/251#issuecomment-7043360261) · [Publicación de la práctica](https://github.com/flabat/truco-uruguayo/actions/runs/44367361710) · [Despliegue de los bots integrados](https://github.com/flabat/truco-uruguayo/issues/214#issuecomment-7027835056)
+| Generación | Apodo | Tipos |
+| --- | --- | --- |
+| 0 | Clásico | Bots escritos a mano |
+| 1 | Ceibo | `truco-residual-selfplay-v1` |
+| 2 | Coronilla | `truco-residual-duel-card-odds-v1`, `truco-residual-duel-odds-interactions-v1` |
+| 3 | Ibirapitá | `truco-regularized-v1` |
+
+Para publicar un modelo registrado, ejecutá `policyctl.ts activate <formato> <PIN>`. Al activarlo por primera vez, PostgreSQL le asigna el nombre y guarda la fecha de ese día en Uruguay. La publicación se confirma en la misma transacción que la activación, también cuando se activan varios modelos directamente en SQL. Si el tipo del artefacto no tiene generación, la activación falla y pide registrarla:
+
+```sh
+node policyctl.ts generacion <apodo> <tipo>
+```
+
+Con un apodo nuevo se crea la generación siguiente. Con uno que ya existe, el tipo se suma a esa generación: una versión nueva del artefacto regularizado puede seguir siendo Ibirapitá. Un tipo no puede pertenecer a dos generaciones.
+
+Cada mesa muestra la publicación de su PIN. Si cambiás el campeón, revertís la activación o volvés a activar uno anterior, la mesa conserva ese nombre y la fecha original. Las mesas que juegan un bot escrito a mano lo muestran como generación Clásico con la letra de la mesa: `incumbent-online-v1` es Clásico · D0.0 en duelo y `pie-parejas-v2` es Clásico · P0.1 (`paquetes/cliente/src/modelos.ts`).
+
+Las primeras ediciones documentadas son **Ceibo · D1.0**, **Ceibo · PN1.0** y **Ceibo · PS1.0**, publicadas el 20 de noviembre de 2026 como Ceibo Duelo, Ceibo Parejas y Ceibo Parejas con señas. La migración `032-nombres-modelos.sql` renombró las publicaciones anteriores. Para las ediciones con fecha desconocida, el pie indica «Fecha sin registrar». Los bots integrados conservan sus fechas documentadas: Práctica v1 el 18 de noviembre de 2026, y Clásico · D0.0 y Clásico · TN0.0 el 19. [Activación de Ceibo](https://github.com/flabat/truco-uruguayo/issues/251#issuecomment-7043360261) · [Publicación de la práctica](https://github.com/flabat/truco-uruguayo/actions/runs/44367361710) · [Despliegue de los bots integrados](https://github.com/flabat/truco-uruguayo/issues/214#issuecomment-7027835056)
 
 ## Modelo de parejas con señas automáticas al pie
 

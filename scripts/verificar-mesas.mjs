@@ -70,11 +70,17 @@ async function verificarPublicaciones(persona) {
   };
   assert.notEqual(primero, segundo);
   assert.equal((await publicados()).rowCount, 0);
+  // Un método sin generación no se puede publicar hasta registrarle un apodo (#487).
+  assert.throws(() => execFileSync(process.execPath, ["policyctl.ts", "activate", "duel", primero],
+    { encoding: "utf8", stdio: "pipe" }), /no tiene generación/);
+  assert.equal((await publicados()).rowCount, 0);
+  assert.match(politica("generacion", "Prueba", modelo.kind), /^Prueba = generación (nueva )?\d+$/);
+  const { rows: [{ numero }] } = await pool.query("SELECT numero FROM juego.generaciones_modelo WHERE apodo='Prueba'");
   const inicio = await diaUruguayo();
   assert.equal(politica("activate", "duel", primero), primero);
   const anterior = await nuevaMesa();
   assert.equal(anterior.politica, primero);
-  assert.equal(anterior.edicionModelo.nombre, "Duelo 2");
+  assert.equal(anterior.edicionModelo.nombre, `Prueba · D${numero}.0`);
   assert.ok([inicio, await diaUruguayo()].includes(anterior.edicionModelo.publicado));
 
   const db = await pool.connect();
@@ -91,7 +97,7 @@ async function verificarPublicaciones(persona) {
   await Promise.all([pool.query(cambiar, [segundo]), pool.query(cambiar, [segundo])]);
   const siguiente = await nuevaMesa();
   assert.equal(siguiente.politica, segundo);
-  assert.equal(siguiente.edicionModelo.nombre, "Duelo 3");
+  assert.equal(siguiente.edicionModelo.nombre, `Prueba · D${numero}.1`);
   assert.ok([inicio, await diaUruguayo()].includes(siguiente.edicionModelo.publicado));
   await releer(anterior);
 

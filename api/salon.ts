@@ -12,6 +12,7 @@ import { FalloDiscord } from "./discord.ts";
 import type { crearVoz } from "./voz-discord.ts";
 import { disponibleParaMirar, disponibleParaVoz } from "./publicacion-mesa.ts";
 import { formatoMesa } from "./mesas.ts";
+import { claveDeMesa, edicionDeMesa } from "@eltruco/cliente/modelos.ts";
 import { restaurar, type Registro } from "./turnos.ts";
 
 const directorio = "/api/salon/mesas";
@@ -168,7 +169,8 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
       ...(estado === "terminada" && fila.ganador != null && { cierreChico: { ganador: fila.ganador,
         ...(fila.asiento_salida != null && fila.motivo_salida && { salida: { asiento: fila.asiento_salida, motivo: fila.motivo_salida } }) } }),
       versionReglas: fila.registro.version_reglas, politica: fila.politica,
-      edicionModelo: fila.nombre_modelo == null ? undefined : { nombre: fila.nombre_modelo, publicado: fila.fecha_modelo },
+      edicionModelo: edicionDeMesa(fila.politica, claveDeMesa(mesa.formato, fila.version_senas === versionSenasPie),
+        fila.nombre_modelo, fila.fecha_modelo),
       vozDisponible: Boolean(voz && fila.admite_voz), ...actual.posicion,
     });
   };

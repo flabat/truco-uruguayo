@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Pool, PoolClient } from "pg";
 import type { EdicionModelo } from "../src/lib/modelos.ts";
+import { claveDeMesa, edicionDeMesa } from "@eltruco/cliente/modelos.ts";
 import { signalVersionFor, teamSignalsVersion, versions, type Format } from "../training/contracts/index.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { politicaPie } from "@eltruco/motor/bot-pie.ts";
@@ -94,7 +95,8 @@ export async function leerMesa(db: Pool | PoolClient, id: string, jugadorId: str
     id: mesa.id, modo: mesa.modo, meta: mesa.meta, formato: formatoMesa(mesa.modo, mesa.version_senas),
     versionReglas: mesa.modo === "3v3" ? versionReglasTercetos : versionReglasOnline, politica: mesa.politica,
     ...(mesa.version_senas && { versionSenas: mesa.version_senas }),
-    edicionModelo: mesa.nombre_modelo == null ? undefined : { nombre: mesa.nombre_modelo, publicado: mesa.fecha_modelo },
+    edicionModelo: edicionDeMesa(mesa.politica, claveDeMesa(formatoMesa(mesa.modo, mesa.version_senas), mesa.version_senas === versionSenasPie),
+      mesa.nombre_modelo, mesa.fecha_modelo),
     publica: mesa.publica, cancelada: mesa.cancelada !== null, creadorId: mesa.creador, miAsiento: mesa.mio, invitacion: enlace.href, lista: rows.length === asientos.length, asientos,
   };
 }
