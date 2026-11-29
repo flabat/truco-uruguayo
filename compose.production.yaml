@@ -66,6 +66,12 @@ services:
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_TOKENS_KEY: ${APPLE_TOKENS_KEY:-}
       VOZ_ESPECTADORA_HABILITADA: "${VOZ_ESPECTADORA_HABILITADA:-1}"
+      # Voz propia de la mesa (LiveKit, servicio voz). Apagada hasta configurar el perfil voz (docs/produccion.md).
+      VOZ_PROPIA_HABILITADA: "${VOZ_PROPIA_HABILITADA:-0}"
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_URL_INTERNA: http://voz:7880
+      LIVEKIT_URL_PUBLICA: wss://${SITE_HOST}/voz
       EXHIBICIONES_HABILITADAS: "${EXHIBICIONES_HABILITADAS:-1}"
       EXHIBICIONES_OBJETIVO: "${EXHIBICIONES_OBJETIVO:-6}"
       EXHIBICIONES_PAUSADAS: "${EXHIBICIONES_PAUSADAS:-0}"
@@ -79,6 +85,22 @@ services:
       interval: 15s
       timeout: 4s
       retries: 4
+
+  # Voz propia de la mesa. Solo arranca con el perfil voz (COMPOSE_PROFILES=voz en .env).
+  # La señalización pasa por Caddy en /voz/rtc; el audio usa los puertos de abajo, abiertos en el cortafuegos.
+  voz:
+    <<: *servicio
+    image: livekit/livekit-server:v1.13.11
+    profiles: ["voz"]
+    command: ["--config", "/etc/livekit.yaml"]
+    configs:
+      - source: livekit
+        target: /etc/livekit.yaml
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+      - "3478:3478/udp"
+    mem_limit: 512m
 
   db:
     <<: *servicio
@@ -153,6 +175,33 @@ services:
       timeout: 5s
       start_period: 5m
       retries: 1
+
+# LiveKit no interpola variables en su YAML: Compose arma el archivo. Nada consulta servicios externos:
+# la IP es fija (sin STUN de terceros) y el STUN que reciben los clientes es el TURN propio.
+configs:
+  livekit:
+    content: |
+      port: 7880
+      log_level: info
+      rtc:
+        tcp_port: 7881
+        udp_port: 7882
+        node_ip: "${VOZ_NODE_IP:-}"
+        use_external_ip: false
+        stun_servers:
+          - "${VOZ_NODE_IP:-}:3478"
+      turn:
+        enabled: true
+        udp_port: 3478
+      room:
+        auto_create: false
+        empty_timeout: 300
+      keys:
+        "${LIVEKIT_API_KEY:-}": "${LIVEKIT_API_SECRET:-}"
+      webhook:
+        api_key: "${LIVEKIT_API_KEY:-}"
+        urls:
+          - http://api:3001/interno/voz-propia
 
 volumes:
   postgres:
