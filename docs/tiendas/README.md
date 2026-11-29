@@ -5,6 +5,7 @@ Borradores para App Store Connect y Google Play Console (issue #408, parte de la
 - [App Store](app-store.md): ficha, clasificación por edad, etiquetas de privacidad y notas para la revisión.
 - [Google Play](google-play.md): ficha, clasificación de contenido, seguridad de los datos y prueba cerrada.
 - [Capturas](capturas.md): tamaños que piden las tiendas y qué pantalla va en cada una.
+- [Comprobación manual](comprobacion-manual.md): lista de unos quince minutos para correr en un iPhone y un Android físicos antes de cada build.
 
 ## Datos comunes
 
