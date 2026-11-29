@@ -227,7 +227,8 @@ try {
     assert.equal(personal.meta, 40);
     assert.equal(personal.mano, 1);
     assert.deepEqual(personal.participantes, ["Jugador 4", "Computadora 3", "Computadora 4"]);
-    assert.deepEqual(Object.keys(personal).sort(), ["id", "mano", "meta", "modo", "participantes", "puntos", "teToca", "ultimaActividad"]);
+    assert.equal(personal.consecuenciaAbandono, "ceder-asiento");
+    assert.deepEqual(Object.keys(personal).sort(), ["consecuenciaAbandono", "id", "mano", "meta", "modo", "participantes", "puntos", "teToca", "ultimaActividad"]);
     console.log("Mesas de 2 y 4: invitación, carreras, reingreso y computadoras verificados.");
     await verificarPublicaciones(ana);
   }

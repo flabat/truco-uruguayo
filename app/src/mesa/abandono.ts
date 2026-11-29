@@ -1,7 +1,8 @@
 // Textos y cuentas del abandono y de la espera a quien se desconectó. El servidor lleva el plazo:
 // la app solo lo muestra, y un pedido adelantado vuelve con el motivo del rechazo.
 
-type Modo = "1v1" | "2v2" | "3v3";
+import type { ConsecuenciaAbandono } from "@eltruco/cliente/abandono.ts";
+import type { Modo } from "@eltruco/cliente/cliente.ts";
 
 export interface Espera {
   asiento: number;
@@ -18,9 +19,16 @@ export type EsperasOcultas = Readonly<Record<number, { disponible: string; hasta
 /** «Seguir esperando» vuelve a ofrecer la acción a los 60 s. */
 const pausa = 60_000;
 
-export function textoConfirmarAbandono(modo: Modo): string {
-  const consecuencia = "Vas a perder esta partida y quedará como Abandonada en tu historial.";
-  return modo === "1v1" ? consecuencia : consecuencia + " Una computadora va a jugar tu lugar.";
+const consecuencias: Record<ConsecuenciaAbandono, string> = {
+  "cancelar-sala": "Como creaste la mesa, se cancela para todos antes de repartir.",
+  "liberar-asiento": "Tu asiento queda libre para otra persona. Los demás pueden seguir en la sala.",
+  "perder-duelo": "Vas a perder esta partida y quedará como Abandonada en tu historial. Gana tu rival.",
+  "ceder-asiento": "Una computadora va a jugar en tu lugar. La partida sigue para los demás. Para vos cuenta como derrota y queda como Abandonada en tu historial.",
+  "perder-equipo": "Sos la última persona que sigue en la mesa. Gana el equipo rival y la partida queda como Abandonada en tu historial.",
+};
+
+export function textoConfirmarAbandono(consecuencia: ConsecuenciaAbandono): string {
+  return consecuencias[consecuencia];
 }
 
 /** Por espera (asiento y plazo), cuándo vence según el reloj del dispositivo (ms de `Date.now()`). */

@@ -1,4 +1,5 @@
 import type { Format } from "@eltruco/motor/contratos.ts";
+import type { ConsecuenciaAbandono } from "./abandono.ts";
 
 export interface MesaRetomable {
   id: string;
@@ -11,6 +12,8 @@ export interface MesaRetomable {
   meta: number;
   teToca: boolean;
   ultimaActividad: string | null;
+  /** Una API anterior aún no informa la consecuencia que podría confirmar el jugador. */
+  consecuenciaAbandono?: ConsecuenciaAbandono;
 }
 
 interface ResumenComun {
@@ -37,6 +40,10 @@ export interface ResumenMesaTercetos extends ResumenComun {
 
 export type ResumenMesaPublica = ResumenMesa | ResumenMesaTercetos;
 
+export const nombreDeModo: Record<ResumenMesaPublica["modo"], string> = {
+  "1v1": "Duelo", "2v2": "Parejas", "3v3": "Tercetos",
+};
+
 /** La presencia de `versionVista` confirma que el servidor reconoce `?vista=2`. */
 export interface DirectorioSalonV2 {
   versionVista: 2;
@@ -44,7 +51,7 @@ export interface DirectorioSalonV2 {
   mesas: ResumenMesaPublica[];
 }
 
-export function participantesMesa(mesa: Pick<ResumenMesa, "origen" | "humanos" | "computadoras">) {
+export function participantesMesa(mesa: Pick<ResumenMesaPublica, "origen" | "humanos" | "computadoras">) {
   if (mesa.origen === "exhibicion") return "Exhibición · Solo computadoras";
   const personas = mesa.humanos === 1 ? "1 persona" : `${mesa.humanos} personas`;
   const computadoras = mesa.computadoras === 1 ? "1 computadora" : `${mesa.computadoras} computadoras`;

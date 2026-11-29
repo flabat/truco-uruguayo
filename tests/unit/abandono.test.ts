@@ -1,8 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { asientosQueTraban, efectoDeSalida, type AsientoActivo } from "../../api/abandono.ts";
+import { abandonarMesa, consecuenciaDeAbandono } from "@eltruco/cliente/abandono.ts";
+import { crearCliente } from "@eltruco/cliente/cliente.ts";
 
 const mesa = (activos: boolean[]): AsientoActivo[] => activos.map((activo, asiento) => ({ asiento, activo }));
+
+test("la consecuencia antes del primer reparto depende de quién creó la sala", () => {
+  for (const modo of ["1v1", "2v2", "3v3"] as const) {
+    const sala = { modo, empezada: false, quedaOtroHumano: true };
+    assert.equal(consecuenciaDeAbandono({ ...sala, anfitrion: true }), "cancelar-sala");
+    assert.equal(consecuenciaDeAbandono({ ...sala, anfitrion: false }), "liberar-asiento");
+  }
+});
+
+test("la confirmación se envía con la cuenta y la consecuencia mostradas", async () => {
+  const cliente = crearCliente({ fetch: async (url, opciones) => {
+    assert.equal(url, "/api/mesas/duelo/abandonar");
+    assert.equal(opciones?.method, "POST");
+    assert.deepEqual(JSON.parse(String(opciones?.body)), { consecuenciaAbandono: "perder-duelo", jugadorId: "ana" });
+    return new Response(null, { status: 204 });
+  } });
+  await abandonarMesa(cliente, "duelo", "perder-duelo", "ana");
+});
 
 test("en 1v1 la salida cierra la partida a favor del rival", () => {
   assert.deepEqual(efectoDeSalida("1v1", mesa([true, false]), 0), { tipo: "cerrar", ganador: 1 });
