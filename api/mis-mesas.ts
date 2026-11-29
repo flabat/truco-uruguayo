@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Pool } from "pg";
 import type { MesaRetomable } from "@eltruco/cliente/salon.ts";
+import { consecuenciaDeAbandono } from "@eltruco/cliente/abandono.ts";
 import { aDecidir, marcadorOnline } from "@eltruco/motor/mesa-online.ts";
 import type { Asiento } from "@eltruco/motor/reparto.ts";
 import { jugadorDeSesion } from "./auth.ts";
@@ -15,6 +16,7 @@ interface FilaMesa {
   modo: MesaRetomable["modo"];
   meta: number;
   asiento: Asiento;
+  anfitrion: boolean;
   participantes: string[];
   humanos: number[];
   esperan: number[];
@@ -49,7 +51,7 @@ function resumirMano(fila: FilaMesa, registro: RegistroTercetos): EstadoDeAsient
 async function leerMesas(pool: Pool, jugador: string, anteriores: ReadonlyMap<string, Recordado>) {
   const revisiones = Object.fromEntries(Array.from(anteriores, ([id, r]) => [id, r.revision]));
   const { rows } = await pool.query<FilaMesa>(`
-    SELECT m.id, m.modo, m.meta, m.politica, m.version_senas, propio.asiento,
+    SELECT m.id, m.modo, m.meta, m.politica, m.version_senas, propio.asiento, m.creador = propio.jugador AS anfitrion,
            ocupantes.participantes, ocupantes.humanos, ocupantes.esperan, h.numero, h.revision,
            CASE WHEN h.revision IS DISTINCT FROM ($2::jsonb ->> m.id::text) THEN to_jsonb(h.registro) END AS registro,
            coalesce(m.actividad_jugadores, (r.cabecera->>'inicio')::timestamptz) AS actividad
@@ -59,7 +61,7 @@ async function leerMesas(pool: Pool, jugador: string, anteriores: ReadonlyMap<st
                                       ELSE j.nombre END ORDER BY a.asiento)
                           FILTER (WHERE a.asiento <> propio.asiento), '{}'::text[]) AS participantes,
                array_agg(a.asiento ORDER BY a.asiento) FILTER (WHERE NOT a.computadora) AS humanos,
-               array_agg(a.asiento ORDER BY a.asiento) FILTER (WHERE NOT a.computadora AND NOT a.cedido) AS esperan
+               array_agg(a.asiento ORDER BY a.asiento) FILTER (WHERE NOT a.computadora AND NOT a.cedido AND a.salida IS NULL) AS esperan
           FROM juego.asientos a LEFT JOIN juego.jugadores j ON j.id = a.jugador
          WHERE a.mesa = m.id
       ) ocupantes
@@ -95,6 +97,10 @@ async function leerMesas(pool: Pool, jugador: string, anteriores: ReadonlyMap<st
     if (estado) mesas.push({
       id: fila.id, modo: fila.modo, participantes: fila.participantes, meta: fila.meta,
       mano: fila.numero, ...estado, ultimaActividad: fila.actividad?.toISOString() ?? null,
+      consecuenciaAbandono: consecuenciaDeAbandono({
+        modo: fila.modo, empezada: fila.numero !== null, anfitrion: fila.anfitrion,
+        quedaOtroHumano: fila.esperan.some(asiento => asiento !== fila.asiento),
+      }),
     });
   }
   return { mesas, actuales };

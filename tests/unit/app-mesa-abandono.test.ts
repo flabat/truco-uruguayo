@@ -6,12 +6,15 @@ import {
 import { mesaDeJugador, mesaDeTercetos } from "../../app/src/mesa/modelo.ts";
 import { mesaDe, mesaTercetosDe, partidaDe, partidaTercetosDe, vistaDe } from "./fixtures/app-mesa.ts";
 
-test("la confirmación dice la consecuencia y, fuera del duelo, quién juega el lugar", () => {
-  assert.equal(textoConfirmarAbandono("1v1"), "Vas a perder esta partida y quedará como Abandonada en tu historial.");
-  for (const modo of ["2v2", "3v3"] as const) {
-    assert.equal(textoConfirmarAbandono(modo),
-      "Vas a perder esta partida y quedará como Abandonada en tu historial. Una computadora va a jugar tu lugar.");
-  }
+test("la confirmación distingue cancelar la sala y liberar un asiento antes del reparto", () => {
+  assert.match(textoConfirmarAbandono("cancelar-sala"), /se cancela para todos antes de repartir/);
+  assert.match(textoConfirmarAbandono("liberar-asiento"), /Tu asiento queda libre para otra persona/);
+});
+
+test("la confirmación distingue perder el duelo, ceder el asiento y perder como último humano", () => {
+  assert.match(textoConfirmarAbandono("perder-duelo"), /Abandonada en tu historial. Gana tu rival/);
+  assert.match(textoConfirmarAbandono("ceder-asiento"), /computadora va a jugar en tu lugar.*sigue para los demás.*cuenta como derrota.*Abandonada en tu historial/);
+  assert.match(textoConfirmarAbandono("perder-equipo"), /última persona.*Gana el equipo rival.*Abandonada en tu historial/);
 });
 
 test("segundosRestantes redondea hacia arriba y no baja de cero", () => {

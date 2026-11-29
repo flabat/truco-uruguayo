@@ -34,8 +34,9 @@ try {
     JOIN juego.asientos a ON a.mesa=m.id ORDER BY m.id, a.asiento`).then(r => r.rows);
   const anteriores = await invitados();
   const activoHistorico = "a".repeat(64), usadoEnMesa = "b".repeat(64), soloEnEnsayo = "c".repeat(64);
-  await db.query("INSERT INTO juego.artefactos VALUES ($1,'pairs','{}'),($2,'pairs','{}'),($3,'pairs','{}')",
-    [activoHistorico, usadoEnMesa, soloEnEnsayo]);
+  // El último se activa después de la migración 032, que exige un tipo con generación.
+  await db.query("INSERT INTO juego.artefactos VALUES ($1,'pairs','{}'),($2,'pairs','{}'),($3,'pairs',$4)",
+    [activoHistorico, usadoEnMesa, soloEnEnsayo, { kind: "truco-residual-selfplay-v1" }]);
   await db.query("INSERT INTO juego.activaciones VALUES ('pairs',$1)", [activoHistorico]);
   await db.query("UPDATE juego.mesas SET politica=CASE WHEN solo_computadoras THEN $1 ELSE $2 END WHERE modo='2v2'",
     [soloEnEnsayo, usadoEnMesa]);
@@ -49,11 +50,11 @@ try {
   assert.equal((await publicacion(usadoEnMesa)).fecha, null);
   assert.equal(await publicacion(soloEnEnsayo), undefined);
   await db.query("UPDATE juego.activaciones SET pin=$1 WHERE formato='pairs'", [soloEnEnsayo]);
-  assert.equal((await publicacion(soloEnEnsayo)).nombre, "Parejas 2");
+  assert.equal((await publicacion(soloEnEnsayo)).nombre, "Ceibo · PN1.1");
   const ceibo = "6167e85c55fad708de425839d3ff51ca05eb7af5c5f9ae94252bb5513071d2e2";
   await db.query("INSERT INTO juego.artefactos VALUES ($1,'pairs','{}')", [ceibo]);
   await db.query("UPDATE juego.activaciones SET pin=$1 WHERE formato='pairs'", [ceibo]);
-  assert.deepEqual(await publicacion(ceibo), { nombre: "Ceibo Parejas", fecha: "2026-11-20" });
+  assert.deepEqual(await publicacion(ceibo), { nombre: "Ceibo · PN1.0", fecha: "2026-11-20" });
   assert.equal((await db.query("SELECT id FROM juego.mesas WHERE publica OR origen <> CASE WHEN solo_computadoras THEN 'ensayo' ELSE 'humana' END")).rowCount, 0);
   assert.equal((await db.query("SELECT id FROM juego.mesas_en_juego")).rowCount, 0);
   assert.equal((await db.query("SELECT numero FROM juego.cupos_exhibicion")).rowCount, 10);

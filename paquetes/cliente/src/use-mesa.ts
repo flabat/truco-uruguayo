@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizarPartida, type PartidaJugador, type RespuestaPartida } from "@eltruco/motor/partida-jugador.ts";
+import { abandonarMesa, type ConsecuenciaAbandono } from "./abandono.ts";
 import { ErrorMesa, type Cliente, type Mesa } from "./cliente.ts";
 
 /**
@@ -154,7 +155,14 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
   }, [cliente, ruta, recienCreada, avisos]);
 
   /** Deja la partida. Resuelve al aceptarlo el servidor; un rechazo llega como `ErrorMesa`. */
-  const abandonar = useCallback(() => cliente.pedir<void>(ruta + "/abandonar", {}), [cliente, ruta]);
+  const abandonar = useCallback(async (consecuencia: ConsecuenciaAbandono, jugadorId: string) => {
+    try {
+      await abandonarMesa(cliente, id, consecuencia, jugadorId);
+    } catch (e) {
+      if (e instanceof ErrorMesa && [401, 403, 404, 409].includes(e.status)) await refrescar.current();
+      throw e;
+    }
+  }, [cliente, id]);
   /** Cobra la partida o pone una computadora en el asiento de quien se desconectó, y vuelve a leer la mesa. */
   const reemplazar = useCallback(async (asiento: number) => {
     await cliente.pedir(ruta + "/reemplazar", { asiento });

@@ -137,7 +137,7 @@ try {
   // Quedan cinco parejas humanas. El único hueco corresponde a un duelo.
   await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now()-interval '6 minutes' WHERE id=ANY($1::uuid[])",[humanos.slice(5)]);
   const pin = "a".repeat(64);
-  await pool.query("INSERT INTO juego.artefactos(pin,formato,contenido) VALUES ($1,'duel','{}')",[pin]);
+  await pool.query("INSERT INTO juego.artefactos(pin,formato,contenido) VALUES ($1,'duel',$2)",[pin,{kind:"truco-regularized-v1"}]);
   await pool.query("INSERT INTO juego.activaciones(formato,pin) VALUES ('duel',$1)",[pin]);
   assert.equal(await reponerExhibiciones(pool,reloj()),1);
   const [duelo] = await abiertas();

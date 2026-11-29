@@ -118,7 +118,7 @@ try {
   const vista = await ok(id, lector);
   assert.equal(vista.datos.versionReglas, 1);
   assert.equal(vista.datos.politica, "incumbent-online-v1");
-  assert.ok(!("edicionModelo" in vista.datos));
+  assert.deepEqual(vista.datos.edicionModelo, { nombre: "Clásico · PS0.0", publicado: "2026-11-19" });
   assert.deepEqual(await ok(id, otro), vista);
   assert.deepEqual(await ok(id, ana), vista);
   assert.equal((await leer(id, otro, "W/" + vista.tag)).status, 304);

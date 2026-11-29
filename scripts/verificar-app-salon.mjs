@@ -12,6 +12,8 @@ import { chromium, expect } from "@playwright/test";
 import { mazo } from "@eltruco/motor/cartas.ts";
 import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
+import { probarAbandonoDesdeElSalon } from "./probar-abandono-salon.mjs";
+import { probarSalonEnVivo } from "./probar-salon-en-vivo.mjs";
 
 const [web, proyecto] = process.argv.slice(2);
 assert.match(proyecto ?? "", /^truco-check-\d+-\d+$/, "Se necesita el stack descartable para la comprobación de inactividad.");
@@ -94,8 +96,9 @@ async function probarParejas() {
   await expect(eva.getByText("Faltan 3 jugadores para repartir.")).toBeVisible();
   await expect(eva.getByText(/^Señas automáticas al pie/)).toBeVisible();
   const enlace = await eva.getByRole("textbox", { name: "Enlace de invitación" }).inputValue();
-  assert.match(enlace, new RegExp(`^${web}/jugar/\\?invitacion=[A-Za-z0-9_-]+$`));
-  assert.equal(new URL(enlace).searchParams.get("invitacion"), new URL(mesa.invitacion).searchParams.get("invitacion"));
+  const invitacion = new URL(mesa.invitacion).searchParams.get("invitacion");
+  assert.match(invitacion ?? "", /^[A-Za-z0-9_-]+$/);
+  assert.equal(enlace, `${web}/jugar/?invitacion=${invitacion}`);
 
   // Eva y Diego quedan en el mismo equipo. Así controlamos toda respuesta a una
   // apuesta al resto y el chico sigue abierto para probar que se puede retomar.
@@ -129,7 +132,7 @@ async function probarParejas() {
   await expect(fila).toBeVisible(espera);
   await expect(fila).toContainText("Parejas");
   await expect(fila).toContainText("2 personas y 2 computadoras");
-  await boton(fila, "Mirar").click();
+  await fila.getByRole("button", { name: /^Mirar partida / }).click();
   await clara.waitForURL(`/jugar/mirar/${id}`);
   // La mesa nueva, sin mano ni Cantos: el tanteador nombra a cada pareja.
   await expect(clara.getByTestId("mesa")).toBeVisible(espera);
@@ -232,11 +235,12 @@ async function probarVencimiento(viewport) {
     }).toPass(espera);
     await p.clock.runFor(5100);
     await expect(fila).toHaveCount(0);
+    await expect(p.getByRole("region", { name: "Mirar en vivo" }).getByText("Todavía no hay mesas en juego.")).toBeVisible();
     assert.equal(lecturas, 1, "la fila desapareció antes del segundo sondeo");
     await p.clock.runFor(10_000);
     await expect(async () => {
       await p.clock.runFor(50);
-      assert.ok(await boton(fila, "Mirar").isVisible());
+      assert.ok(await fila.getByRole("button", { name: /^Mirar partida / }).isVisible());
     }).toPass(espera);
     assert.equal(lecturas, 2, "la nueva actividad se descubrió en el siguiente sondeo");
   } finally {
@@ -328,7 +332,7 @@ async function probarTercetosPublicos() {
     await expect(lectora.getByTestId("mesa-" + privada)).toHaveCount(0);
     await fila.scrollIntoViewIfNeeded();
     await capturaTercetos(lectora, "tercetos-salon-360");
-    await boton(fila, "Mirar").click();
+    await fila.getByRole("button", { name: /^Mirar partida \d+, Tercetos,/ }).click();
 
     async function comprobarVisor(p) {
       await p.waitForURL("/jugar/mirar/" + publica, espera);
@@ -444,17 +448,10 @@ async function probarMisMesasDesdeOtroDispositivo(parejas, duelo, sala) {
   await nueva.waitForURL(`/jugar/mesa?id=${parejas}`, espera);
   await expect(nueva.getByTestId("mesa")).toBeVisible(espera);
 
-  // Ocho días sin actividad: las tres siguen disponibles y abren su propio destino.
-  await nueva.clock.setFixedTime(new Date(Date.now() + 8 * 86_400_000));
+  // Con tres mesas todas siguen a mano y la de espera abre su propia sala.
   await nueva.goto("/jugar/");
-  const anteriores = boton(propias, "Mesas anteriores (3)");
-  await expect(anteriores).toBeVisible(espera);
-  await expect(anteriores).toHaveAttribute("aria-expanded", "false");
-  await expect(fila(sala)).toHaveCount(0);
-  await anteriores.focus();
-  await nueva.keyboard.press("Space");
-  await expect(anteriores).toHaveAttribute("aria-expanded", "true");
-  await expect(propias.getByRole("listitem")).toHaveCount(3);
+  await expect(propias.getByRole("listitem")).toHaveCount(3, espera);
+  await expect(propias.getByRole("button", { name: /^Ver mis / })).toHaveCount(0);
   await fila(sala).getByRole("button", { name: /^Continuar / }).focus();
   await nueva.keyboard.press("Enter");
   await nueva.waitForURL(`/jugar/sala/${sala}`, espera);
@@ -462,7 +459,71 @@ async function probarMisMesasDesdeOtroDispositivo(parejas, duelo, sala) {
   // Un enlace explícito tiene prioridad incluso si la cuenta tiene más de una mesa.
   await nueva.goto(`/jugar/?mesa=${duelo}`);
   await nueva.waitForURL(`/jugar/mesa?id=${duelo}`, espera);
+  await probarResumenMisMesas(nueva);
   await nueva.context().close();
+}
+
+async function probarResumenMisMesas(p) {
+  const { id: jugadorId } = await api(p, "/api/jugador");
+  const todas = Array.from({ length: 8 }, (_, i) => ({
+    id: `10000000-0000-4000-8000-00000000000${i}`,
+    modo: "1v1", participantes: [`Rival ${i + 1}`], mano: 2, puntos: [3, 1], meta: 40,
+    teToca: false, consecuenciaAbandono: "perder-duelo", ultimaActividad: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+  }));
+  todas[6].ultimaActividad = null;
+  todas[7].ultimaActividad = "2024-01-01T12:00:00Z";
+  let mesas = [];
+  await p.route("**/api/mis-mesas", r => r.fulfill({ json: { jugadorId, mesas } }));
+  await p.clock.install();
+  const propias = p.getByRole("region", { name: "Mis mesas" });
+  const crear = boton(p, "Crear mesa");
+  const filas = propias.getByRole("listitem");
+  const verTodas = propias.getByRole("button", { name: /^Ver mis / });
+  for (const viewport of [movil, { width: 1280, height: 800 }]) {
+    await p.setViewportSize(viewport);
+    mesas = [];
+    await Promise.all([p.waitForResponse("**/api/mis-mesas"), p.goto("/jugar/")]);
+    await expect(titulo(p, "Mesas en juego")).toBeVisible(espera);
+    await expect(p.getByText("Buscando tus mesas…")).toHaveCount(0);
+    await expect(propias).toHaveCount(0);
+    await expect(crear).toBeInViewport({ ratio: 1 });
+    for (const cantidad of [1, 3, 4, 8]) {
+      mesas = todas.slice(0, cantidad);
+      await p.clock.fastForward(15_100);
+      await expect(filas).toHaveCount(Math.min(3, cantidad), espera);
+      await expect(crear).toBeInViewport({ ratio: 1 });
+      if (cantidad === 1) await expect(boton(propias, "Volver a mi mesa")).toBeVisible();
+      if (cantidad <= 3) await expect(verTodas).toHaveCount(0);
+      else await expect(boton(propias, `Ver mis ${cantidad} mesas`)).toHaveAttribute("aria-expanded", "false", espera);
+    }
+    // La misma pantalla incorpora el turno de la mesa más antigua en su próximo sondeo.
+    mesas = todas.map((mesa, i) => ({ ...mesa, teToca: i === 7 }));
+    await p.clock.fastForward(15_100);
+    await expect(filas.first()).toContainText("Rival 8", espera);
+    await expect(filas.first()).toContainText("Te toca");
+    await expect(filas.nth(1)).toContainText("Rival 1");
+    await expect(filas.nth(2)).toContainText("Rival 2");
+    if (process.env.TRUCO_MEDICIONES) {
+      await p.screenshot({ path: join(process.env.TRUCO_MEDICIONES, `mis-mesas-${viewport.width}.png`) });
+    }
+    await verTodas.focus();
+    const posicion = await verTodas.boundingBox();
+    const historial = await p.evaluate(() => history.length);
+    await p.keyboard.press("Space");
+    const volver = boton(propias, "Volver al resumen");
+    await expect(volver).toHaveAttribute("aria-expanded", "true");
+    await expect(volver).toBeFocused();
+    await expect(filas).toHaveCount(8);
+    await expect(filas.last()).toContainText("Rival 7");
+    await p.keyboard.press("Tab");
+    await expect(filas.first().getByRole("button", { name: /^Continuar / })).toBeFocused();
+    await p.keyboard.press("Shift+Tab");
+    await p.keyboard.press("Enter");
+    await expect(verTodas).toBeFocused();
+    await expect(filas).toHaveCount(3);
+    assert.equal(await p.evaluate(() => history.length), historial);
+    assert.ok(Math.abs((await verTodas.boundingBox()).y - posicion.y) < 2, "volver al resumen conserva el lugar");
+  }
 }
 
 async function probarCambioDeCuentaEntrePestanas(dueloDeEva) {
@@ -504,15 +565,17 @@ async function probarCambioDeCuentaEntrePestanas(dueloDeEva) {
   const propias = primera.getByRole("region", { name: "Mis mesas" });
   await expect(propias.getByTestId("mi-mesa-" + salaDeClara)).toBeVisible(espera);
   await expect(propias.getByTestId("mi-mesa-" + dueloDeEva)).toHaveCount(0);
-  const anteriores = propias.getByRole("button", { name: /^Mesas anteriores/ });
-  if (await anteriores.isVisible()) await anteriores.click();
+  const verTodas = propias.getByRole("button", { name: /^Ver mis / });
+  if (await verTodas.isVisible()) await verTodas.click();
   const mostradas = await propias.getByRole("listitem").evaluateAll(filas =>
     filas.map(fila => fila.getAttribute("data-testid").slice("mi-mesa-".length)).sort());
   assert.deepEqual(mostradas, (await api(segunda, "/api/mis-mesas")).mesas.map(m => m.id).sort());
+  await probarAbandonoDesdeElSalon(primera, clara.id, salaDeClara, dueloDeEva);
   await contexto.close();
 }
 
 try {
+  await probarSalonEnVivo(pagina);
   const parejas = await probarParejas();
   const duelo = await probarDuelo();
   const sala = await probarParidadConJugar();

@@ -11,6 +11,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { chromium, expect } from "@playwright/test";
 import { nombrar } from "@eltruco/cliente/textos.ts";
+import { textoModelo } from "@eltruco/cliente/modelos.ts";
 import { ingresarDesdeIdentidad } from "./ingreso-local-navegador.mjs";
 
 const [web, proyecto] = process.argv.slice(2);
@@ -130,7 +131,7 @@ try {
   const mas = ana.getByTestId("hoja-mas");
   await expect(mas).toBeVisible(espera);
   await expect(mas).toContainText(new RegExp("Versión de reglas\\s*" + (mesa.versionReglas == null ? "Sin informar" : "v" + mesa.versionReglas)));
-  await expect(mas).toContainText(mesa.edicionModelo?.nombre ?? mesa.politica ?? "Sin informar");
+  await expect(mas).toContainText(textoModelo(mesa.edicionModelo?.nombre, mesa.politica));
   await boton(ana, "Cerrar la hoja").first().click();
   await expect(mas).toHaveCount(0, espera);
 
