@@ -525,4 +525,4 @@ test("quien no entra a la voz oye todo igual", ...);
   - Actualizar las etiquetas de privacidad de la App Store y la seguridad de datos de Google Play.
   - Declarar en Google Play el servicio en primer plano de tipo micrófono.
 - [ ] **F4. Tiendas.** Publicar compilaciones nativas nuevas y confirmar en un teléfono de cada tienda que aparece «Hablar con la mesa».
-- [ ] **F5. Cierre.** Cerrar #501 y los issues de las Partes, y anotar en `docs/multijugador/discord/README.md` que Discord convive con la voz propia.
+- [ ] **F5. Cierre.** Cerrar los issues de las Partes (#501 se cierra al integrar el diseño y este plan) y anotar en `docs/multijugador/discord/README.md` que Discord convive con la voz propia.
