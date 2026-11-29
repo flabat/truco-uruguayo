@@ -32,6 +32,13 @@ test("app.config.ts agrega el mismo build a iOS y Android sin perder app.json", 
   }
 });
 
+test("iOS firma con el equipo de El Truco y declara que solo usa cifrado exento", () => {
+  // El mismo Team ID que publica apple-app-site-association; prebuild lo pone como DEVELOPMENT_TEAM.
+  assert.equal(appJson.expo.ios.appleTeamId, "3RG2P6A4P4");
+  // ITSAppUsesNonExemptEncryption = NO: la app solo usa el HTTPS del sistema, y App Store Connect no pregunta en cada build.
+  assert.equal(appJson.expo.ios.config?.usesNonExemptEncryption, false);
+});
+
 test("la app no pide micrófono, ubicación, almacenamiento ni biometría", () => {
   const { android, plugins } = appJson.expo;
   for (const permiso of ["RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW", "USE_BIOMETRIC", "USE_FINGERPRINT"]) {
