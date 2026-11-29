@@ -49,6 +49,7 @@ interface Props {
   /** `hojaDeCantos(...)` ya calculada; null si no hay cantos legales. */
   hojaCantos: DatosHojaCantos | null;
   acciones: AccionesMesa;
+  cantosBloqueados?: boolean;
   /** El contenido de las hojas de la tira y de ☰. La hoja pone el título; sin contenido queda vacía. */
   extra?: Partial<Record<Pestana, ReactNode>>;
   /** Jugadas rechazadas o que no se pudieron enviar: ver `ManoPropia`. */
@@ -71,7 +72,7 @@ type HojaAbierta = "cantos" | Pestana | null;
  * toca y las vistas de texto. Con una hoja abierta, la geometría recibe su alto y la mano sube.
  */
 export function MesaPantalla({
-  mesa, senas, hojaCantos, acciones, extra, rechazos, conectada, eventos, liviano = false, hapticos = false, aviso,
+  mesa, senas, hojaCantos, acciones, cantosBloqueados = false, extra, rechazos, conectada, eventos, liviano = false, hapticos = false, aviso,
 }: Props) {
   const ventana = useWindowDimensions();
   const area = useSafeAreaInsets();
@@ -160,7 +161,7 @@ export function MesaPantalla({
   const titulos = titulosDePestana(tercetos);
 
   let contenido: ReactNode = null;
-  if (abierta === "cantos" && hojaCantos) contenido = <HojaCantos hoja={hojaCantos} cantar={cantar} />;
+  if (abierta === "cantos" && hojaCantos) contenido = <HojaCantos hoja={hojaCantos} cantar={cantar} bloqueado={cantosBloqueados} />;
   else if (abierta && abierta !== "cantos") {
     contenido = (
       <View style={estilos.pestana}>

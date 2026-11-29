@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { respuestaConFlor } from "@eltruco/cliente/cantos.ts";
-import { avisoDeCanto, hojaDeCantos, hojaDeLaMesa, transicionDeHoja, verboDeCanto, type EntradaHoja } from "../../app/src/mesa/hoja-cantos.ts";
+import { avisoDeCanto, hojaDeCantos, hojaDeLaMesa, transicionDeHoja, verboDeCanto, type Canto, type EntradaHoja } from "../../app/src/mesa/hoja-cantos.ts";
 
 const base: EntradaHoja = {
   legales: [],
@@ -64,8 +64,8 @@ test("cuando te tocan envido pide respuesta y ofrece las subidas", () => {
   assert.equal(h?.cerrable, false);
   assert.equal(h?.encabezado, "Diego tocó envido");
   assert.equal(h?.detalle, null);
-  assert.deepEqual(h?.respuestas, ["quiero", "no-quiero"]);
-  assert.deepEqual(h?.grupos, [{ nombre: "Envido", opciones: ["real-envido", "falta-envido"] }]);
+  assert.deepEqual(h?.respuestas, ["quiero", "no-quiero", "real-envido", "falta-envido"]);
+  assert.deepEqual(h?.grupos, []);
   assert.equal(h?.mazo, false);
 });
 
@@ -87,7 +87,8 @@ test("no avisa pendiente cuando el truco es el propio lance pendiente", () => {
     trucoPendiente: { asiento: 1, tipo: "truco" },
   });
   assert.deepEqual(h?.notas, []);
-  assert.deepEqual(h?.grupos, [{ nombre: "Truco", opciones: ["retruco"] }]);
+  assert.deepEqual(h?.respuestas, ["quiero", "no-quiero", "retruco"]);
+  assert.deepEqual(h?.grupos, []);
 });
 
 test("cuando te toca declarar la flor explica con flor quiero", () => {
@@ -157,8 +158,8 @@ test("si te gritan truco y tenés flor sin declarar, la hoja sube para cantarla"
   });
   assert.equal(h?.modo, "flor");
   assert.equal(h?.cerrable, false);
-  assert.deepEqual(h?.respuestas, ["flor"]);
-  assert.deepEqual(h?.grupos, [{ nombre: "Flor", opciones: ["con-flor-envido", "contraflor-al-resto"] }]);
+  assert.deepEqual(h?.respuestas, ["flor", "con-flor-envido", "contraflor-al-resto"]);
+  assert.deepEqual(h?.grupos, []);
 });
 
 test("un corte de conexión no cierra ni vuelve a avisar la hoja de respuesta", () => {
@@ -176,4 +177,44 @@ test("un corte de conexión no cierra ni vuelve a avisar la hoja de respuesta", 
   assert.deepEqual(transicionDeHoja(cortada, reconectada, true), { abierta: true, avisar: false });
   assert.equal(hojaDeLaMesa({ ...entrada, presentando: true }), null);
   assert.equal(hojaDeLaMesa({ ...entrada, versionDesconocida: true }), null);
+});
+
+test("cada apuesta ofrece sus respuestas y subidas legales en orden de nivel", () => {
+  const casos: [Canto, Canto[]][] = [
+    ["truco", ["retruco"]], ["retruco", ["vale-cuatro"]], ["vale-cuatro", []],
+    ["envido", ["envido", "real-envido", "falta-envido"]], ["real-envido", ["falta-envido"]], ["falta-envido", []],
+    ["con-flor-envido", ["contraflor-al-resto"]], ["contraflor-al-resto", []],
+  ];
+  for (const [tipo, subidas] of casos) {
+    const respuestas: Canto[] = ["quiero", "no-quiero", ...subidas];
+    const hoja = hojaDeCantos({ ...base, pendiente: { asiento: 1, tipo }, legales: respuestas.toReversed() });
+    assert.deepEqual(hoja?.respuestas, respuestas, tipo);
+    assert.deepEqual(hoja?.grupos, [], tipo);
+  }
+});
+
+test("interponer envido cambia las respuestas y devuelve el turno de responder al truco", () => {
+  const truco = { asiento: 1, tipo: "truco" } as const;
+  const entrada = { ...base, trucoPendiente: truco };
+  const enTruco = { ...entrada, pendiente: truco };
+  const inicial = hojaDeCantos({ ...enTruco, legales: ["real-envido", "envido", "retruco", "no-quiero", "quiero"] });
+  assert.deepEqual(inicial?.respuestas, ["quiero", "no-quiero", "retruco"]);
+  assert.deepEqual(inicial?.grupos, [{ nombre: "Envido", opciones: ["envido", "real-envido"] }]);
+  const envido = hojaDeCantos({ ...entrada, miAsiento: 1, pendiente: { asiento: 0, tipo: "real-envido" },
+    legales: ["quiero", "no-quiero", "falta-envido"] });
+  assert.deepEqual(envido?.respuestas, ["quiero", "no-quiero", "falta-envido"]);
+  assert.deepEqual(envido?.notas, ["Queda pendiente el truco de Diego."]);
+  const vuelta = hojaDeCantos({ ...enTruco, legales: ["quiero", "no-quiero", "retruco"] });
+  assert.deepEqual(vuelta?.respuestas, inicial?.respuestas);
+  assert.deepEqual(vuelta?.grupos, []);
+  assert.deepEqual(vuelta?.notas, []);
+});
+
+test("la declaración reúne flor, aceptación y subidas, y respeta la consulta de la versión anterior", () => {
+  const entrada = { ...base, porDeclararFlor: 0, pendiente: { asiento: 1, tipo: "con-flor-envido" } as const };
+  const hoja = hojaDeCantos({ ...entrada, legales: ["contraflor-al-resto", "con-flor-quiero", "flor"] });
+  assert.deepEqual(hoja?.respuestas, ["flor", "con-flor-quiero", "contraflor-al-resto"]);
+  assert.deepEqual(hoja?.grupos, []);
+  assert.deepEqual(hoja?.notas, [respuestaConFlor]);
+  assert.deepEqual(hojaDeCantos({ ...entrada, legales: ["paso-flor"] })?.respuestas, ["paso-flor"]);
 });
