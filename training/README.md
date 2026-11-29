@@ -43,11 +43,12 @@ La liga local reúne tres semillas por formato. El campeonato fija los pesos de 
 
 Los modelos que sirve la API están en `juego.artefactos` de PostgreSQL y entran en sus copias. Lo que hace falta para seguir entrenándolos queda afuera de Git, en `runs/regularized/`. La copia del 29 de noviembre de 2026 está en `~/truco-respaldos/regularized-2026-11-29/` de la Mac del proyecto, de solo lectura. Por ahora es una carpeta local en la misma Mac: protege contra borrar un worktree, pero no contra perder la computadora.
 
-La copia mantiene la estructura `runs/regularized/…` y ocupa unos 675 MB en 3868 archivos:
+La copia mantiene la estructura `runs/regularized/…` y ocupa unos 675 MB en 3869 archivos:
 
 - Las corridas de los modelos activos: `duel-c` (Ibirapitá D3.0, iteración 4300), `pie-c` (P3.0, 3800) y `tercetos-a` (T3.0, 2520). También las madres de las dos bifurcaciones, `duel-b` y `pie-a`. De cada una van `checkpoint.pt`, `actor.json`, `config.json`, `state.json`, `ema.json`, `targets.json`, `extra-opponents.json`, `current.bin`, `progress.jsonl` y `snapshots/`.
 - `candidates/`: los elegidos (`*-pick.json`), las instantáneas con `.pt` de cada selección y los explotadores que suma la liga.
 - `champions/` y `potential-*.json`: rivales fijos y tablas de potencial. El entrenador los busca en `runs/regularized/` del checkout.
+- `campeonato-duel-final/counter.json`: el contrajugador oficial, rival fijo de la liga de Duelo C. Sin él, Duelo C no reanuda.
 - `campeonato-duel-c/` y los `select-*.json`, `gate-*.json` y `targets-*.json` de la selección.
 
 No se copian los datos de clonación (`bc-*.f32`), el lote de la última iteración (`batch.f32`), los logs ni las corridas descartadas. Se regeneran o no hacen falta para reanudar. `LISTA.txt` enumera los archivos y `SHA256SUMS` sus hashes:
