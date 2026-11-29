@@ -19,6 +19,7 @@
     "app:iconos": "node scripts/app-iconos.mjs",
     "app:instalar": "node scripts/app-instalar.ts",
     "app:nativo": "node scripts/app-nativo.ts",
+    "app:subir": "node scripts/app-subir.ts",
     "app:web": "node scripts/app-web.ts",
     "check": "python3 scripts/cola-pila.py bash .github/scripts/check_site.sh",
     "check:rapido": "node scripts/check-rapido.mjs",
