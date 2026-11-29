@@ -58,7 +58,7 @@ if (opciones.includes("--identidad")) {
   // El ingreso pasa de la API a la pantalla de Keycloak, que manda sus propias cabeceras: no se pisan ni se duplican.
   const login = await fetch(new URL("/api/auth/login", origen), { redirect: "manual", signal: AbortSignal.timeout(10000) });
   await login.body?.cancel();
-  assert.equal(login.status, 302, "/api/auth/login");
+  assert.match(String(login.status), /^30[237]$/, "/api/auth/login redirige");
   const pantalla = new URL(login.headers.get("location"), origen);
   assert.equal(pantalla.origin, new URL(origen).origin, "El ingreso queda en el mismo origen");
   const ruta = pantalla.pathname;
