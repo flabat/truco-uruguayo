@@ -91,4 +91,3 @@ export const consultaContraModelos = `
      AND NOT EXISTS (SELECT 1 FROM juego.asientos a WHERE a.mesa = m.id AND (a.cedido OR a.salida IS NOT NULL))
      AND ($1::text IS NULL OR left(c.evento->>'fecha', 10) >= $1)
      AND ($2::text IS NULL OR left(c.evento->>'fecha', 10) <= $2)`;
-
