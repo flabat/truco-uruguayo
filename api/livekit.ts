@@ -28,11 +28,12 @@ const base64url = (datos: string | Buffer) => Buffer.from(datos).toString("base6
 const firmar = (secreto: string, datos: string) => createHmac("sha256", secreto).update(datos).digest();
 
 export function firmarToken(c: ConfigLiveKit,
-  d: { identidad?: string; nombre?: string; video: Partial<PermisosSala>; segundos: number },
+  d: { identidad?: string; nombre?: string; metadatos?: string; video: Partial<PermisosSala>; segundos: number },
   ahora = Math.floor(Date.now() / 1000)): string {
   const cabecera = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const carga = base64url(JSON.stringify({
     iss: c.clave, ...(d.identidad && { sub: d.identidad }), ...(d.nombre && { name: d.nombre }),
+    ...(d.metadatos && { metadata: d.metadatos }),
     nbf: ahora, exp: ahora + d.segundos, video: d.video,
   }));
   return `${cabecera}.${carga}.${base64url(firmar(c.secreto, cabecera + "." + carga))}`;
@@ -43,10 +44,13 @@ export class FalloLiveKit extends ErrorPeticion {
   constructor() { super(503, "La voz no está disponible. El juego sigue."); }
 }
 
+/** Un participante conectado: su identidad, el ID de esa conexión y los metadatos que puso el token. */
+export interface Participante { identidad: string; sid: string; metadatos: string }
+
 export interface Salas {
   crear(sala: string, maximo: number): Promise<void>;
   listar(): Promise<string[]>;
-  participantes(sala: string): Promise<string[]>;
+  participantes(sala: string): Promise<Participante[]>;
   sacar(sala: string, identidad: string): Promise<void>;
   cerrar(sala: string): Promise<void>;
 }
@@ -77,7 +81,11 @@ export function crearSalas(c: ConfigLiveKit, transporte: typeof fetch = fetch): 
       return lista((await llamar("ListRooms", {}, { roomList: true })).rooms, "name");
     },
     async participantes(sala) {
-      return lista((await llamar("ListParticipants", { room: sala }, { roomAdmin: true, room: sala })).participants, "identity");
+      const { participants } = await llamar("ListParticipants", { room: sala }, { roomAdmin: true, room: sala });
+      return (Array.isArray(participants) ? participants : []).flatMap((p: Record<string, unknown>) =>
+        typeof p?.identity === "string"
+          ? [{ identidad: p.identity, sid: String(p.sid ?? ""), metadatos: typeof p.metadata === "string" ? p.metadata : "" }]
+          : []);
     },
     async sacar(sala, identidad) {
       await llamar("RemoveParticipant", { room: sala, identity: identidad }, { roomAdmin: true, room: sala }, true);
@@ -88,7 +96,11 @@ export function crearSalas(c: ConfigLiveKit, transporte: typeof fetch = fetch): 
   };
 }
 
-export type EventoSala = { tipo: "entro" | "salio"; sala: string; identidad: string } | { tipo: "cerrada"; sala: string };
+/** `sid` identifica la conexión y `salaSid` la instancia de la sala: un aviso viejo no pisa uno nuevo. */
+export type EventoSala =
+  | { tipo: "entro"; sala: string; salaSid: string; identidad: string; sid: string; metadatos: string }
+  | { tipo: "salio"; sala: string; identidad: string; sid: string }
+  | { tipo: "cerrada"; sala: string; salaSid: string };
 
 /** Margen para relojes un poco desfasados entre LiveKit y la API. */
 const tolerancia = 30;
@@ -119,14 +131,21 @@ export function verificarWebhook(c: ConfigLiveKit, autorizacion: string | undefi
   if (typeof claims.nbf === "number" && claims.nbf - tolerancia > ahora) return null;
   if (claims.sha256 !== createHash("sha256").update(cuerpo).digest("base64")) return null;
 
-  const sala = (evento.room as Record<string, unknown> | undefined)?.name;
-  const identidad = (evento.participant as Record<string, unknown> | undefined)?.identity;
+  const room = (evento.room ?? {}) as Record<string, unknown>;
+  const participante = (evento.participant ?? {}) as Record<string, unknown>;
+  const sala = room.name;
+  const salaSid = String(room.sid ?? "");
   if (typeof sala !== "string") return null;
-  if (evento.event === "room_finished") return { tipo: "cerrada", sala };
+  if (evento.event === "room_finished") return { tipo: "cerrada", sala, salaSid };
+  const identidad = participante.identity;
+  const sid = String(participante.sid ?? "");
   if (typeof identidad !== "string") return null;
-  if (evento.event === "participant_joined") return { tipo: "entro", sala, identidad };
+  if (evento.event === "participant_joined") {
+    const metadatos = typeof participante.metadata === "string" ? participante.metadata : "";
+    return { tipo: "entro", sala, salaSid, identidad, sid, metadatos };
+  }
   if (evento.event === "participant_left" || evento.event === "participant_connection_aborted") {
-    return { tipo: "salio", sala, identidad };
+    return { tipo: "salio", sala, identidad, sid };
   }
   return null;
 }

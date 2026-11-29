@@ -27,9 +27,19 @@ trap finalizar EXIT
 voz=$("${compose[@]}" ps -q voz)
 datos=$("${compose[@]}" exec -T api node --input-type=module - preparar < scripts/verificar-voz-propia.mjs | tail -n 1)
 sala=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).sala)' "$datos")
-for asiento in $(node -e 'process.stdout.write(JSON.parse(process.argv[1]).jugadores.map(j => j.asiento).join(" "))' "$datos"); do
-  docker run --detach --name "$project-asiento-$asiento" --network "container:$voz" "$cli" room join \
+# Cada participante entra con los metadatos del token que la API le dio a ese asiento: la firma de su ocupante.
+unirse() {
+  local nombre=$1 asiento=$2 metadatos=$3
+  docker run --detach --name "$nombre" --network "container:$voz" "$cli" room join \
     --url ws://127.0.0.1:7880 --api-key voz-local --api-secret secreto-de-desarrollo-de-la-voz-local \
-    --identity "asiento-$asiento" "$sala" >/dev/null
+    --identity "asiento-$asiento" --metadata "$metadatos" "$sala" >/dev/null
+}
+dato() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).jugadores[process.argv[2]][process.argv[3]]))' "$datos" "$1" "$2"; }
+for i in 0 1; do
+  unirse "$project-asiento-$i" "$(dato "$i" asiento)" "$(dato "$i" metadatos)"
 done
 "${compose[@]}" exec -T api node --input-type=module - comprobar "$datos" < scripts/verificar-voz-propia.mjs
+# Quien dejó la mesa vuelve con sus metadatos viejos, como haría un token copiado o renovado.
+docker rm -f "$project-asiento-1" >/dev/null
+unirse "$project-asiento-1" "$(dato 1 asiento)" "$(dato 1 metadatos)"
+"${compose[@]}" exec -T api node --input-type=module - reingreso "$datos" < scripts/verificar-voz-propia.mjs

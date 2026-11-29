@@ -26,10 +26,10 @@ function salasSimuladas() {
     salas: {
       async crear(sala, maximo) {
         if (fallos.crear) throw new (await import("./livekit.ts")).FalloLiveKit();
-        if (!salas.has(sala)) salas.set(sala, { maximo, participantes: new Set() });
+        if (!salas.has(sala)) salas.set(sala, { maximo, participantes: new Map() });
       },
       async listar() { return [...salas.keys()]; },
-      async participantes(sala) { return [...(salas.get(sala)?.participantes ?? [])]; },
+      async participantes(sala) { return [...(salas.get(sala)?.participantes.values() ?? [])]; },
       async sacar(sala, identidad) { salas.get(sala)?.participantes.delete(identidad); },
       async cerrar(sala) { salas.delete(sala); },
     },
@@ -151,28 +151,51 @@ async function probarCancelada() {
 async function probarPresencia() {
   const { id, a, b, ruta } = await mesaDeDos();
   const sala = "mesa-" + id;
+  let n = 0;
+  /** Entra a la sala simulada con los metadatos del token que la API le dio a esa persona. */
+  async function entrar(persona) {
+    const r = await post(conVoz.base, ruta + "/voz-propia", persona.cookie);
+    assert.equal(r.status, 200);
+    const claims = carga(r.body.token);
+    const conexion = { identidad: claims.sub, sid: "PA_" + ++n, metadatos: claims.metadata };
+    sim.mapa.get(sala).participantes.set(conexion.identidad, conexion);
+    await vozPropia.evento({ tipo: "entro", sala, salaSid: "RM_1", ...conexion });
+    return conexion;
+  }
   const yo = (await leer(conVoz.base, ruta, a.cookie)).miAsiento;
   const otro = (await leer(conVoz.base, ruta, b.cookie)).miAsiento;
-  await salas.crear(sala, 2);
-  for (const asiento of [yo, otro]) {
-    sim.mapa.get(sala).participantes.add("asiento-" + asiento);
-    vozPropia.evento({ tipo: "entro", sala, identidad: "asiento-" + asiento });
-  }
+  await entrar(a);
+  const deB = await entrar(b);
   assert.ok(avisos.includes(id), "entrar a la voz avisa a la mesa");
   const vistaB = await leer(conVoz.base, ruta, b.cookie);
   assert.deepEqual([vistaB.asientos[yo].enVoz, vistaB.asientos[otro].enVoz], [true, true]);
 
-  await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [id, b.id]);
+  // b se va antes del reparto y una persona nueva ocupa su asiento: el token viejo de b ya no sirve.
+  await pool.query("DELETE FROM juego.asientos WHERE mesa=$1 AND jugador=$2", [id, b.id]);
+  const c = await persona();
+  const invitacion = (await pool.query("SELECT invitacion FROM juego.mesas WHERE id=$1", [id])).rows[0].invitacion;
+  assert.equal((await post(conVoz.base, "/api/invitaciones/" + invitacion + "/unirse", c.cookie)).status, 200);
+  assert.equal((await leer(conVoz.base, ruta, c.cookie)).miAsiento, otro, "la persona nueva ocupa el asiento libre");
   await vozPropia.revisarMesa(id);
   assert.deepEqual([...vozPropia.enVoz(id)], [yo]);
-  assert.deepEqual([...sim.mapa.get(sala).participantes], ["asiento-" + yo]);
-  assert.equal((await leer(conVoz.base, ruta, a.cookie)).asientos[otro].enVoz, false);
+  assert.equal(sim.mapa.get(sala).participantes.has("asiento-" + otro), false, "la revisión saca a b de la sala");
+  // b vuelve a entrar con sus metadatos viejos: la entrada lo saca y la mesa no lo marca.
+  sim.mapa.get(sala).participantes.set(deB.identidad, { ...deB, sid: "PA_reingreso" });
+  await vozPropia.evento({ tipo: "entro", sala, salaSid: "RM_1", ...deB, sid: "PA_reingreso" });
+  assert.equal(sim.mapa.get(sala).participantes.has("asiento-" + otro), false, "el reingreso con el token viejo sale de la sala");
+  assert.deepEqual([...vozPropia.enVoz(id)], [yo]);
+  await entrar(c);
+  assert.deepEqual([...vozPropia.enVoz(id)].sort(), [yo, otro].sort(), "la persona nueva entra con su propio token");
+
+  await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [id, c.id]);
+  await vozPropia.revisarMesa(id);
+  assert.deepEqual([...vozPropia.enVoz(id)], [yo]);
 
   await vozPropia.sacarJugador(a.id);
   assert.deepEqual([...vozPropia.enVoz(id)], []);
   assert.equal(sim.mapa.get(sala).participantes.size, 0);
 
-  vozPropia.evento({ tipo: "entro", sala, identidad: "asiento-" + yo });
+  await entrar(a);
   await pool.query("UPDATE juego.mesas SET cancelada=now() WHERE id=$1", [id]);
   await vozPropia.revisarMesa(id);
   assert.equal(sim.mapa.has(sala), false, "la sala de una mesa cancelada se cierra");
@@ -191,7 +214,7 @@ async function prepararReal() {
     assert.equal(r.status, 200);
     const validado = await fetch(new URL("/rtc/validate?access_token=" + encodeURIComponent(r.body.token), config.interna));
     assert.equal(validado.status, 200, "LiveKit rechazó el token que emitió la API");
-    jugadores.push({ ...p, asiento });
+    jugadores.push({ ...p, asiento, metadatos: carga(r.body.token).metadata });
   }
   assert.ok((await salas.listar()).includes("mesa-" + mesa.id), "La API no creó la sala en LiveKit");
   return { id: mesa.id, ruta: mesa.ruta, sala: "mesa-" + mesa.id, jugadores };
@@ -217,18 +240,32 @@ async function comprobarReal({ id, ruta, sala, jugadores: [a, b] }) {
     "Los webhooks de LiveKit no marcaron a los dos asientos en la voz");
   const salida = await post(conVoz.base, ruta + "/abandonar", b.cookie);
   assert.equal(salida.status, 204, "El segundo jugador no pudo dejar la mesa");
-  await esperar(async () => !(await salas.participantes(sala)).includes("asiento-" + b.asiento), 15_000,
+  await esperar(async () => !await estaEnLaSala(sala, b.asiento), 15_000,
     "Dejar la mesa no sacó de la sala de voz a ese asiento");
   await esperar(async () => await enVoz() === JSON.stringify([a.asiento]), 15_000,
     "La vista sigue mostrando en la voz al asiento que dejó la mesa");
-  assert.ok((await salas.participantes(sala)).includes("asiento-" + a.asiento), "El otro asiento sigue en la sala");
+  assert.ok(await estaEnLaSala(sala, a.asiento), "El otro asiento sigue en la sala");
+}
+
+async function estaEnLaSala(sala, asiento) {
+  return (await salas.participantes(sala)).some(p => p.identidad === "asiento-" + asiento);
+}
+
+/** Real, tercera parte: quien dejó la mesa vuelve a entrar con su token viejo y la API lo vuelve a sacar. */
+async function comprobarReingreso({ ruta, sala, jugadores: [a, b] }) {
+  await esperar(async () => !await estaEnLaSala(sala, b.asiento), 15_000, "El reingreso con el token viejo sigue en la sala");
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  assert.equal(await estaEnLaSala(sala, b.asiento), false, "El reingreso con el token viejo volvió a la sala");
+  const enVoz = (await leer(conVoz.base, ruta, a.cookie)).asientos.filter(asiento => asiento.enVoz).map(asiento => asiento.asiento);
+  assert.deepEqual(enVoz, [a.asiento], "La mesa marca en la voz a quien reingresó con el token viejo");
 }
 
 let fallo = false;
 try {
   if (modo === "preparar") console.log(JSON.stringify(await prepararReal()));
-  else if (modo === "comprobar") {
-    await comprobarReal(JSON.parse(process.argv[3]));
+  else if (modo === "comprobar") await comprobarReal(JSON.parse(process.argv[3]));
+  else if (modo === "reingreso") {
+    await comprobarReingreso(JSON.parse(process.argv[3]));
     console.log("ok voz propia con LiveKit");
   } else {
     await probarToken();
