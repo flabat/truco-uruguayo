@@ -13,7 +13,8 @@ export function responderErrorInesperado(
   registrar: Registrar = console.error,
 ) {
   const ruta = (request.url ?? "").split("?")[0];
-  registrar(`Error inesperado en ${request.method ?? "?"} ${ruta}:`, error);
+  // El formato es fijo: la ruta viene del pedido y no debe interpretarse como formato de console.error.
+  registrar("Error inesperado en %s %s:", request.method ?? "?", ruta, error);
   if (response.headersSent) response.destroy();
   else response.writeHead(503).end("El servicio de jugadores no está disponible.");
 }

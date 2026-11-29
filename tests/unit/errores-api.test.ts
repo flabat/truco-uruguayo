@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { format } from "node:util";
 import test from "node:test";
 import { responderErrorInesperado } from "../../api/errores.ts";
 
@@ -33,8 +34,9 @@ test("un error inesperado responde 503 y deja el método, la ruta y el motivo en
   assert.equal(respuesta.status, 503);
   assert.equal(await respuesta.text(), "El servicio de jugadores no está disponible.");
   assert.equal(api.registros.length, 1);
-  const [mensaje, error] = api.registros[0];
-  assert.equal(mensaje, "Error inesperado en POST /api/perfil:");
+  const [formato, metodo, ruta, error] = api.registros[0];
+  assert.equal(formato, "Error inesperado en %s %s:");
+  assert.equal(format(formato, metodo, ruta), "Error inesperado en POST /api/perfil:");
   assert.equal(error, falla);
   const linea = api.registros[0].map(dato => dato instanceof Error ? `${dato.message}\n${dato.stack}` : String(dato)).join(" ");
   for (const secreto of ["secreto", "galleta", "clave", "cuerpo"]) assert.ok(!linea.includes(secreto), `El registro filtró «${secreto}»`);
@@ -50,5 +52,15 @@ test("si la respuesta ya empezó, corta la conexión en vez de volver a escribir
 
   await assert.rejects(fetch(`${api.url}/api/mis-mesas`).then(respuesta => respuesta.text()));
   assert.equal(api.registros.length, 1);
-  assert.equal(api.registros[0][0], "Error inesperado en GET /api/mis-mesas:");
+  assert.deepEqual(api.registros[0].slice(1, 3), ["GET", "/api/mis-mesas"]);
+});
+
+test("una ruta con signos de formato se registra tal cual", async t => {
+  const api = await servidor(async () => { throw new Error("falla"); });
+  t.after(api.cerrar);
+
+  const respuesta = await fetch(`${api.url}/api/%25s%25o`);
+  assert.equal(respuesta.status, 503);
+  const [formato, metodo, ruta] = api.registros[0];
+  assert.equal(format(formato, metodo, ruta), "Error inesperado en GET /api/%25s%25o:");
 });
