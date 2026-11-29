@@ -78,7 +78,7 @@
 
 ## Parte A · Servidor de voz
 
-### Tarea A1: LiveKit en Compose sin servicios externos
+### Task A1: LiveKit en Compose sin servicios externos
 
 **Archivos:**
 - Modificar: `compose.production.yaml` (servicio `voz`, su configuración en `configs.livekit.content` y las variables de `api`), `compose.yaml` (lo mismo para el entorno local), `infra/produccion/Caddyfile`, `infra/produccion/env.ejemplo`, `scripts/trabajo.mjs`, `docs/produccion.md`
@@ -165,7 +165,7 @@ Revisar `docker compose logs voz`: no hay intentos de contactar `stun.l.google.c
 
 ## Parte B · API
 
-### Tarea B1: cliente mínimo de LiveKit
+### Task B1: cliente mínimo de LiveKit
 
 **Archivos:**
 - Crear: `api/livekit.ts`
@@ -225,7 +225,7 @@ test("verificarWebhook acepta solo la firma y el hash del cuerpo", () => {
 - [ ] **Paso 4:** `node --test tests/unit/livekit.test.ts`. Esperado: PASA.
 - [ ] **Paso 5:** commit.
 
-### Tarea B2: token por asiento y vista de la mesa
+### Task B2: token por asiento y vista de la mesa
 
 **Archivos:**
 - Crear: `api/sobremesa.ts` (mover acá el fragmento `fin` de `api/voz-discord.ts:7` como `finDeSobremesa` y usarlo desde los dos lados)
@@ -274,7 +274,7 @@ test("sin configuración no hay ruta ni campos nuevos", ...);
 - [ ] **Paso 4:** `node --test tests/unit/voz-propia.test.ts tests/unit/discord.test.ts`. Esperado: PASA. La de Discord sigue verde después de mover `fin`.
 - [ ] **Paso 5:** commit.
 
-### Tarea B3: presencia, revocación y webhook
+### Task B3: presencia, revocación y webhook
 
 **Archivos:**
 - Modificar: `api/voz-propia.ts`, `api/server.ts`
@@ -311,7 +311,7 @@ test("el webhook sin firma válida responde 401 y no cambia nada", ...);
 - [ ] **Paso 4:** `node --test tests/unit/voz-propia.test.ts`. Esperado: PASA.
 - [ ] **Paso 5:** commit.
 
-### Tarea B4: integración con el servidor real
+### Task B4: integración con el servidor real
 
 **Archivos:**
 - Crear: `scripts/verificar-voz-propia.mjs` (mismo estilo que `scripts/verificar-voz.mjs`, con la pila local de la Parte A)
@@ -352,7 +352,7 @@ Va en una rama propia que no se integra. Las pruebas son a mano. El resultado es
 
 ## Parte D · Dependencias de la app
 
-### Tarea D1: dependencias, permisos y módulo de Android
+### Task D1: dependencias, permisos y módulo de Android
 
 **Archivos:**
 - Modificar: `app/package.json`, `package-lock.json`, `app/app.json`
@@ -382,7 +382,7 @@ test("la app declara el micrófono y la voz en segundo plano", () => {
 
 ## Parte E · App
 
-### Tarea E1: estado de la voz y conexión
+### Task E1: estado de la voz y conexión
 
 **Archivos:**
 - Crear: `app/src/voz/estado.ts` (puro), `app/src/voz/sala.ts` y `app/src/voz/sala.web.ts`, `app/src/voz/ContextoVoz.tsx`, `app/src/voz/eco.ts`
@@ -439,7 +439,7 @@ test("solo silencian los sonidos las plataformas con eco", ...); // según la ta
 - [ ] **Paso 4:** `node --test tests/unit/app-voz-estado.test.ts` y `npm run app:tipos`. Esperado: PASA.
 - [ ] **Paso 5:** commit.
 
-### Tarea E2: interfaz de la voz
+### Task E2: interfaz de la voz
 
 **Archivos:**
 - Modificar: `app/src/mesa/vistas/HojaVoz.tsx:49` (el lugar reservado), `app/src/mesa/vistas/Asientos.tsx`, `app/src/mesa/vistas/Tira.tsx`, `app/src/mesa/modelo.ts:20` (`AsientoVisible.enVoz: boolean`)
@@ -470,7 +470,7 @@ test("el visor del espectador no muestra la voz propia", ...);
 - [ ] **Paso 4:** Correr las pruebas y `npm run app:tipos`. Esperado: PASA.
 - [ ] **Paso 5:** commit.
 
-### Tarea E3: sonido de la mesa durante la voz
+### Task E3: sonido de la mesa durante la voz
 
 **Archivos:**
 - Modificar: `app/src/sonido/reproductor.ts`, `app/src/sonido/index.ts`, `app/src/voz/ContextoVoz.tsx`
@@ -496,7 +496,7 @@ test("quien no entra a la voz oye todo igual", ...);
 - [ ] **Paso 4:** Correr las pruebas. Esperado: PASA.
 - [ ] **Paso 5:** commit.
 
-### Tarea E4: prueba de punta a punta en la web
+### Task E4: prueba de punta a punta en la web
 
 **Archivos:**
 - Crear: `scripts/verificar-app-voz.mjs` (mismo estilo que `scripts/verificar-app-salon.mjs`)
