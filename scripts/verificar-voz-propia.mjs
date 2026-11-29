@@ -1,0 +1,160 @@
+// Ejecutar desde api con node --input-type=module en una base descartable.
+// El modo simulado monta las rutas de la mesa con las salas de LiveKit en memoria.
+// El modo real («real») usa el servicio voz de Compose con VOZ_PROPIA_HABILITADA=1.
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import pg from "pg";
+import { configLiveKit, crearSalas } from "./livekit.ts";
+import { crearRutasMesas } from "./mesas.ts";
+import { crearVozPropia } from "./voz-propia.ts";
+
+const real = process.argv[2] === "real";
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+const origen = new URL(process.env.WEB_ORIGIN);
+const config = real ? configLiveKit() : {
+  clave: "ensayo-voz", secreto: "s".repeat(64), interna: new URL("http://voz.invalid"), publica: "wss://voz.invalid/voz",
+};
+if (!config) throw Error("Falta la configuración de la voz propia (VOZ_PROPIA_HABILITADA=1 y LIVEKIT_*).");
+
+/** Salas de LiveKit en memoria: registran lo que la API pide y aceptan fallas a pedido. */
+function salasSimuladas() {
+  const salas = new Map();
+  const fallos = { crear: false };
+  return {
+    salas: {
+      async crear(sala, maximo) {
+        if (fallos.crear) throw new (await import("./livekit.ts")).FalloLiveKit();
+        if (!salas.has(sala)) salas.set(sala, { maximo, participantes: new Set() });
+      },
+      async listar() { return [...salas.keys()]; },
+      async participantes(sala) { return [...(salas.get(sala)?.participantes ?? [])]; },
+      async sacar(sala, identidad) { salas.get(sala)?.participantes.delete(identidad); },
+      async cerrar(sala) { salas.delete(sala); },
+    },
+    fallos, mapa: salas,
+  };
+}
+
+const sim = real ? null : salasSimuladas();
+const salas = sim?.salas ?? crearSalas(config);
+const avisos = [];
+const vozPropia = crearVozPropia(pool, config, salas, mesa => avisos.push(mesa));
+const rutasConVoz = crearRutasMesas(pool, origen, () => {}, undefined, false, vozPropia);
+const rutasSinVoz = crearRutasMesas(pool, origen, () => {}, undefined, false);
+
+async function servir(rutas) {
+  const server = createServer((req, res) => { rutas(req, res).catch(() => res.writeHead(503).end()); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  return { server, base: "http://127.0.0.1:" + server.address().port };
+}
+const conVoz = await servir(rutasConVoz);
+const sinVoz = await servir(rutasSinVoz);
+const emisor = "ensayo-voz-propia-" + randomUUID();
+
+async function persona() {
+  const secreto = randomBytes(32).toString("base64url");
+  const { rows: [j] } = await pool.query(`INSERT INTO juego.jugadores(emisor,sujeto,nombre)
+    VALUES ($1,$2,'Prueba automática') RETURNING id`, [emisor, randomUUID()]);
+  await pool.query("INSERT INTO juego.sesiones(clave,jugador) VALUES ($1,$2)", [createHash("sha256").update(secreto).digest("hex"), j.id]);
+  return { cookie: "truco_sesion=" + secreto, id: j.id };
+}
+async function post(base, ruta, cookie, datos = {}, origin = origen.origin) {
+  const r = await fetch(base + ruta, { method: "POST", headers: { origin, ...(cookie && { cookie }), "content-type": "application/json" },
+    body: JSON.stringify(datos), signal: AbortSignal.timeout(30000) });
+  return { status: r.status, retry: r.headers.get("retry-after"), body: await r.json().catch(() => ({})) };
+}
+async function leer(base, ruta, cookie) {
+  const r = await fetch(base + ruta, { headers: { cookie }, signal: AbortSignal.timeout(30000) });
+  assert.equal(r.status, 200, ruta);
+  return r.json();
+}
+const carga = token => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+
+/** Una mesa 1v1 con dos personas sentadas. */
+async function mesaDeDos() {
+  const a = await persona();
+  const b = await persona();
+  const creada = await post(conVoz.base, "/api/mesas", a.cookie, { modo: "1v1", publica: false });
+  assert.equal(creada.status, 201);
+  const invitacion = new URL(creada.body.invitacion).searchParams.get("invitacion");
+  assert.equal((await post(conVoz.base, "/api/invitaciones/" + invitacion + "/unirse", b.cookie)).status, 200);
+  return { id: creada.body.id, a, b, ruta: "/api/mesas/" + creada.body.id };
+}
+
+async function probarToken() {
+  const { id, a, b, ruta } = await mesaDeDos();
+  const ajeno = await persona();
+  const voz = ruta + "/voz-propia";
+
+  assert.equal((await post(conVoz.base, voz, null)).status, 401);
+  assert.equal((await post(conVoz.base, voz, a.cookie, {}, "https://example.invalid")).status, 403);
+  const sinAsiento = await post(conVoz.base, voz, ajeno.cookie);
+  assert.deepEqual([sinAsiento.status, sinAsiento.body.error], [404, "No se encontró tu mesa."]);
+
+  const vista = await leer(conVoz.base, ruta, a.cookie);
+  assert.equal(vista.vozPropiaDisponible, true);
+  assert.ok(vista.asientos.every(asiento => asiento.enVoz === false));
+
+  const r = await post(conVoz.base, voz, a.cookie);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.url, config.publica);
+  assert.ok(Date.parse(r.body.vence) > Date.now());
+  const claims = carga(r.body.token);
+  assert.equal(claims.sub, "asiento-" + vista.miAsiento);
+  assert.equal(claims.video.room, "mesa-" + id);
+  if (sim) assert.equal(sim.mapa.get("mesa-" + id).maximo, 2);
+
+  const apagada = await post(sinVoz.base, voz, a.cookie);
+  assert.deepEqual([apagada.status, apagada.body.error], [503, "La voz de la mesa está desactivada."]);
+  const vistaSinVoz = await leer(sinVoz.base, ruta, a.cookie);
+  assert.equal("vozPropiaDisponible" in vistaSinVoz, false);
+  assert.ok(vistaSinVoz.asientos.every(asiento => !("enVoz" in asiento)));
+
+  // La sobremesa se mide desde la fecha del cierre del chico.
+  await pool.query(`INSERT INTO juego.eventos_chico(mesa,mano,posicion,secuencia,build,evento)
+    VALUES ($1,1,1,1,'prueba',jsonb_build_object('tipo','cierre','fecha',now()-interval '29 minutes'))`, [id]);
+  assert.equal((await post(conVoz.base, voz, b.cookie)).status, 200);
+  await pool.query(`UPDATE juego.eventos_chico SET evento=evento||jsonb_build_object('fecha',now()-interval '31 minutes')
+    WHERE mesa=$1`, [id]);
+  const vencida = await post(conVoz.base, voz, b.cookie);
+  assert.deepEqual([vencida.status, vencida.body.error], [410, "Terminó la sobremesa de voz de esta partida."]);
+
+  if (sim) {
+    const otra = await mesaDeDos();
+    sim.fallos.crear = true;
+    const caida = await post(conVoz.base, otra.ruta + "/voz-propia", otra.a.cookie);
+    assert.deepEqual([caida.status, caida.body.error], [503, "La voz no está disponible. El juego sigue."]);
+    await leer(conVoz.base, otra.ruta, otra.a.cookie);
+    sim.fallos.crear = false;
+
+    for (let i = 0; i < 5; i++) assert.equal((await post(conVoz.base, otra.ruta + "/voz-propia", otra.a.cookie)).status, 200);
+    const espera = await post(conVoz.base, otra.ruta + "/voz-propia", otra.a.cookie);
+    assert.equal(espera.status, 429);
+    assert.ok(Number(espera.retry) >= 1);
+
+    await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [otra.id, otra.b.id]);
+    assert.equal((await post(conVoz.base, otra.ruta + "/voz-propia", otra.b.cookie)).status, 404);
+  }
+}
+
+async function probarCancelada() {
+  const { id, a, ruta } = await mesaDeDos();
+  await pool.query("UPDATE juego.mesas SET cancelada=now() WHERE id=$1", [id]);
+  const r = await post(conVoz.base, ruta + "/voz-propia", a.cookie);
+  assert.deepEqual([r.status, r.body.error], [409, "La mesa se canceló."]);
+}
+
+let fallo = false;
+try {
+  await probarToken();
+  await probarCancelada();
+  console.log("ok voz propia" + (real ? " con LiveKit" : " simulada"));
+} catch (e) {
+  fallo = true;
+  console.error("Falló la verificación de la voz propia:", e instanceof assert.AssertionError ? e.message : String(e?.message));
+} finally {
+  for (const { server } of [conVoz, sinVoz]) await new Promise(resolve => server.close(resolve));
+  await pool.end();
+}
+if (fallo) process.exitCode = 1;

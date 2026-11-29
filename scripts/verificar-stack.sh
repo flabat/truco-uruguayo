@@ -95,6 +95,7 @@ COMPOSE_PROJECT_NAME="$project" npm run auth:api
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-salon.mjs
 "${compose[@]}" exec -T api node --input-type=module - "$(cat tests/fixtures/pico-tercetos-v2.json)" < scripts/verificar-salon-tercetos.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-voz.mjs
+"${compose[@]}" exec -T api node --input-type=module < scripts/verificar-voz-propia.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-partidas.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-senas-pie.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-ensayos.mjs
