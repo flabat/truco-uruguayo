@@ -18,6 +18,7 @@ import { crearCuenta, crearInicioBaja, rutaEliminarCuenta } from "./cuenta.ts";
 import { crearCapturaApple, crearServiciosBaja, procesarBajas } from "./bajas.ts";
 import { crearNotificacionesApple, rutaNotificacionesApple } from "./notificaciones-apple.ts";
 import { crearVersion, rutaVersion } from "./version.ts";
+import { responderErrorInesperado } from "./errores.ts";
 
 import { configDiscord, crearDiscord } from "./discord.ts";
 import { crearVoz } from "./voz-discord.ts";
@@ -62,8 +63,8 @@ const server = createServer(async (request, response) => {
       else if (ruta === rutaEliminarCuenta) await cuenta(request, response);
       else if (ruta === rutaNotificacionesApple) await notificacionesApple(request, response);
       else await auth(request, response);
-    } catch {
-      response.writeHead(503).end("El servicio de jugadores no está disponible.");
+    } catch (error) {
+      responderErrorInesperado(request, response, error);
     }
     return;
   }
