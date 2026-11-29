@@ -11,8 +11,8 @@ const propia: HojaCantos = {
   grupos: [{ nombre: "Truco", opciones: ["truco"] }], mazo: true, notas: [],
 };
 const respuesta: HojaCantos = {
-  modo: "respuesta", cerrable: false, encabezado: "Diego tocó envido", detalle: null, respuestas: ["quiero", "no-quiero"],
-  grupos: [{ nombre: "Envido", opciones: ["real-envido"] }], mazo: true, notas: [],
+  modo: "respuesta", cerrable: false, encabezado: "Diego tocó envido", detalle: null, respuestas: ["quiero", "no-quiero", "real-envido"],
+  grupos: [], mazo: true, notas: [],
 };
 
 const estado = (cambios: Partial<Parameters<typeof atajoDeTecla>[1]> = {}): Parameters<typeof atajoDeTecla>[1] => ({
@@ -36,6 +36,9 @@ test("Q y N responden solo si la respuesta está en la hoja", () => {
   assert.deepEqual(atajoDeTecla("q", estado({ hoja: respuesta, hojaAbierta: true })), { tipo: "canto", canto: "quiero" });
   assert.deepEqual(atajoDeTecla("N", estado({ hoja: respuesta, hojaAbierta: true })), { tipo: "canto", canto: "no-quiero" });
   assert.equal(atajoDeTecla("q", estado({ hojaAbierta: true })), null);
+  const declaracion = { ...respuesta, modo: "flor", respuestas: ["con-flor-quiero", "flor"] } satisfies HojaCantos;
+  for (const tecla of ["q", "n"])
+    assert.equal(atajoDeTecla(tecla, estado({ hoja: declaracion, hojaAbierta: true })), null);
 });
 
 test("Escape cierra solo una hoja que se puede cerrar", () => {

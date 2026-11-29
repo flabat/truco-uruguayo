@@ -86,10 +86,12 @@ Maqueta: [`mesa-nueva/hoja-cantar.html`](mesa-nueva/hoja-cantar.html).
 Regla general: **ninguna hoja tapa la mano**. Al abrirse una hoja sobre la mesa, la mano sube y se achica, y el paño se comprime arriba. Las cartas siempre se ven al decidir.
 
 - **Abierta por el jugador en su turno.** Encabezado «Cantos», con tus tantos a la derecha («Tenés 33 de envido»). Solo aparecen los cantos legales, agrupados: Envido (envido, real envido, falta envido), Flor (flor, con flor envido, contraflor al resto) y Truco (truco, retruco, vale cuatro). «Irme al mazo» va separado, abajo, en rojo. Se cierra deslizando hacia abajo o tocando el paño.
-- **Te tocan, te gritan o te cantan.** La hoja sube sola, con un háptico de aviso, y aparece el globo del canto en el asiento de quien cantó. El encabezado dice el canto con su verbo: «Diego tocó envido». Arriba van Quiero y No quiero, grandes. Abajo, las subidas legales. No se puede cerrar sin responder. Si un truco quedó pendiente, el encabezado lo recuerda: «Queda pendiente el truco de Diego».
+- **Te tocan, te gritan o te cantan.** La hoja sube sola, con un háptico de aviso, y aparece el globo del canto en el asiento de quien cantó. Debajo de «Diego gritó truco» aparecen **Quiero · No quiero · Retruco** con el mismo tratamiento neutro. Siguen ese orden y el de nivel cuando hay varias subidas. Si se puede interponer otra apuesta, sus jugadas van debajo con el nombre de su familia. La hoja permanece abierta hasta responder. Durante el envite, una nota recuerda el truco pendiente.
 - **Responde tu compañero.** La hoja no sube. El estado dice «Responde Clara».
-- **Flor.** Cuando te toca declarar, la hoja sube sola con Flor, Con flor quiero o Paso, según lo legal, y el texto de `respuestaConFlor`.
+- **Flor.** Cuando te toca declarar, la hoja reúne Flor, Con flor quiero, Yo no canto y las subidas que autorice el asiento. Si se puede aceptar con flor, aparece la explicación de `respuestaConFlor`.
 - **Falta envido en tercetos.** La hoja muestra cuánto cobra cada equipo, como hoy (`faltaPorEquipo`).
+
+En cada grupo, las jugadas tienen letra de 17, alto mínimo de 52 y separación de 8 puntos. Una ocupa todo el ancho. Dos o tres comparten fila si caben todas las etiquetas. Desde cuatro, se usan dos columnas si caben. La última opción impar conserva el ancho de las anteriores. Con poco espacio o letra grande, el grupo pasa a una columna. Las etiquetas pueden ocupar varias líneas y todas las celdas crecen al mismo alto. Se mide la hoja dentro de su columna y se desplaza su contenido cuando supera el espacio disponible sobre el pie de la mesa.
 
 ## Señas siempre automáticas
 
