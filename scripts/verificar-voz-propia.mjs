@@ -145,10 +145,43 @@ async function probarCancelada() {
   assert.deepEqual([r.status, r.body.error], [409, "La mesa se canceló."]);
 }
 
+/** Simulado: los webhooks llegan como eventos y la revisión usa la base real para decidir a quién sacar. */
+async function probarPresencia() {
+  const { id, a, b, ruta } = await mesaDeDos();
+  const sala = "mesa-" + id;
+  const yo = (await leer(conVoz.base, ruta, a.cookie)).miAsiento;
+  const otro = (await leer(conVoz.base, ruta, b.cookie)).miAsiento;
+  await salas.crear(sala, 2);
+  for (const asiento of [yo, otro]) {
+    sim.mapa.get(sala).participantes.add("asiento-" + asiento);
+    vozPropia.evento({ tipo: "entro", sala, identidad: "asiento-" + asiento });
+  }
+  assert.ok(avisos.includes(id), "entrar a la voz avisa a la mesa");
+  const vistaB = await leer(conVoz.base, ruta, b.cookie);
+  assert.deepEqual([vistaB.asientos[yo].enVoz, vistaB.asientos[otro].enVoz], [true, true]);
+
+  await pool.query("UPDATE juego.asientos SET cedido=true WHERE mesa=$1 AND jugador=$2", [id, b.id]);
+  await vozPropia.revisarMesa(id);
+  assert.deepEqual([...vozPropia.enVoz(id)], [yo]);
+  assert.deepEqual([...sim.mapa.get(sala).participantes], ["asiento-" + yo]);
+  assert.equal((await leer(conVoz.base, ruta, a.cookie)).asientos[otro].enVoz, false);
+
+  await vozPropia.sacarJugador(a.id);
+  assert.deepEqual([...vozPropia.enVoz(id)], []);
+  assert.equal(sim.mapa.get(sala).participantes.size, 0);
+
+  vozPropia.evento({ tipo: "entro", sala, identidad: "asiento-" + yo });
+  await pool.query("UPDATE juego.mesas SET cancelada=now() WHERE id=$1", [id]);
+  await vozPropia.revisarMesa(id);
+  assert.equal(sim.mapa.has(sala), false, "la sala de una mesa cancelada se cierra");
+  assert.deepEqual([...vozPropia.enVoz(id)], []);
+}
+
 let fallo = false;
 try {
   await probarToken();
   await probarCancelada();
+  if (sim) await probarPresencia();
   console.log("ok voz propia" + (real ? " con LiveKit" : " simulada"));
 } catch (e) {
   fallo = true;

@@ -21,6 +21,8 @@ import { crearVersion, rutaVersion } from "./version.ts";
 
 import { configDiscord, crearDiscord } from "./discord.ts";
 import { crearVoz } from "./voz-discord.ts";
+import { configLiveKit, crearSalas } from "./livekit.ts";
+import { atenderWebhook, crearVozPropia } from "./voz-propia.ts";
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -38,7 +40,7 @@ const auth = crearAuth(pool, {
   issuer: new URL(process.env.OIDC_ISSUER!),
   backend: new URL(process.env.OIDC_BACKEND!),
   local: process.env.LOCAL_OIDC === "1",
-  cerrarConexiones: jugador => vivo.cerrarJugador(jugador),
+  cerrarConexiones: jugador => cerrarJugador(jugador),
   capturarApple: crearCapturaApple(process.env, pool),
   ingresoDePrueba,
 });
@@ -47,6 +49,15 @@ if (!serviciosBaja) console.warn("Sin KEYCLOAK_API_CLIENT_SECRET: las bajas venc
 
 const version = crearVersion();
 const server = createServer(async (request, response) => {
+  // Webhooks de LiveKit por la red interna de Compose: Caddy solo publica /api/, y el cuerpo va firmado.
+  if (request.url === "/interno/voz-propia" && configVozPropia && vozPropia) {
+    try {
+      await atenderWebhook(configVozPropia, vozPropia, request, response);
+    } catch {
+      if (!response.headersSent) response.writeHead(503).end();
+    }
+    return;
+  }
   if (request.url?.startsWith("/api/")) {
     try {
       const ruta = request.url.split("?")[0];
@@ -84,7 +95,16 @@ const server = createServer(async (request, response) => {
   response.end(JSON.stringify({ api: "ok", postgres: available ? "ok" : "unavailable" }));
 });
 
-const alCambiar = (mesa: string) => vivo.alCambiar(mesa);
+// Cada cambio de la mesa revisa también su voz propia: quien perdió el asiento sale de la sala.
+const alCambiar = (mesa: string) => {
+  vivo.alCambiar(mesa);
+  void vozPropia?.revisarMesa(mesa);
+};
+/** Cerrar sesión o pedir la baja corta las conexiones del jugador, también la de la voz propia. */
+const cerrarJugador = (jugador: string) => {
+  vivo.cerrarJugador(jugador);
+  void vozPropia?.sacarJugador(jugador);
+};
 const partidas = crearPartidas(pool, web, alCambiar,
   mesa => vivo.jugadoresConectados().get(mesa.toLowerCase()) ?? new Set(), crearEsperas());
 const configVoz = configDiscord();
@@ -92,15 +112,19 @@ const poolVoz = configVoz && new pg.Pool({ connectionString: process.env.DATABAS
   connectionTimeoutMillis: 5000, statement_timeout: 15000 });
 poolVoz?.on("error", () => console.warn("Conexión de voz a PostgreSQL interrumpida."));
 const voz = poolVoz && configVoz ? crearVoz(poolVoz, crearDiscord(configVoz), web) : undefined;
-const iniciarBaja = crearInicioBaja(pool, jugador => vivo.cerrarJugador(jugador), alCambiar);
+const configVozPropia = configLiveKit();
+const vozPropia = configVozPropia
+  ? crearVozPropia(pool, configVozPropia, crearSalas(configVozPropia), mesa => vivo.alCambiar(mesa)) : undefined;
+const iniciarBaja = crearInicioBaja(pool, jugador => cerrarJugador(jugador), alCambiar);
 const cuenta = crearCuenta(pool, web, iniciarBaja);
 const notificacionesApple = crearNotificacionesApple(pool, process.env, {
-  emisor: new URL(process.env.OIDC_ISSUER!).href, iniciarBaja, cerrarConexiones: jugador => vivo.cerrarJugador(jugador),
+  emisor: new URL(process.env.OIDC_ISSUER!).href, iniciarBaja, cerrarConexiones: jugador => cerrarJugador(jugador),
 });
 const salon = crearSalon(pool, salonHabilitado, web, process.env.VOZ_ESPECTADORA_HABILITADA === "1" ? voz : undefined);
 const misMesas = crearMisMesas(pool);
 const detenerLimpieza = voz?.iniciarLimpieza();
-const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado);
+const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado, vozPropia);
+const detenerRevisionVoz = vozPropia?.iniciarRevision();
 const vivo = crearVivo(server, web, {
   autenticar: async req => (await jugadorDeSesion(pool, req))?.id ?? null,
   leerMesa: (mesa, jugador) => leerMesa(pool, mesa, jugador, web),
@@ -114,6 +138,7 @@ const detenerBajas = serviciosBaja ? procesarBajas(pool, serviciosBaja) : undefi
 server.listen(Number(process.env.PORT ?? 3001), "0.0.0.0");
 process.on("SIGTERM", () => {
   detenerLimpieza?.();
+  detenerRevisionVoz?.();
   detenerEnsayos();
   detenerBajas?.();
   detenerExhibiciones();
