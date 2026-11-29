@@ -27,6 +27,7 @@ npm run app:web -- --api local             # lo mismo contra la pila local
 npm run app:nativo -- ios --fisico         # cliente de desarrollo en el iPhone emparejado
 npm run app:instalar -- ios                # build Release en el iPhone, sin Metro (ver abajo)
 npm run app:instalar -- android            # build Release firmado en el teléfono o el emulador
+npm run app:subir -- ios                   # build de tienda a TestFlight, desde main (ver abajo)
 ```
 
 `app:nativo` calcula la huella nativa con `@expo/fingerprint` (dependencias nativas, `app.json`, plugins). Si ya hay un build con esa huella en `~/.cache/truco/builds/<plataforma>-<huella>`, lo instala en segundos; si no, compila con `expo run:<plataforma>` (requiere Xcode o Android Studio) y lo guarda. Cambios solo de JavaScript no cambian la huella. Después arranca Metro y abre la app contra él.
@@ -64,8 +65,8 @@ Las rutas profundas valen también bajo `/jugar/` para cuando la exportación we
 
 La imagen web genera los dos archivos al construirse con `scripts/enlaces-app.mjs`, a partir de dos variables del archivo de entorno del servidor (`infra/produccion/env.ejemplo`). Sin una variable no existe el archivo de esa plataforma: el servidor responde 404 y los enlaces abren la web. `npm run check:production` avisa mientras falten.
 
-1. **`APPLE_TEAM_ID`:** el Team ID de 10 caracteres de la cuenta de Apple Developer (developer.apple.com → Membership details). Es el mismo que usa Sign in with Apple. El identificador `co.eltru.app` tiene que tener la capacidad Associated Domains; EAS Build la activa al firmar con el `app.json`.
-2. **`ANDROID_CERT_SHA256`:** las huellas SHA-256 de los certificados que firman la app, separadas por comas, con o sin `:`. La de Play sale de Play Console → Prueba y lanzamiento → Integridad de la app → Firma de apps (certificado de la clave de firma de apps). Si se distribuyen builds firmados con la clave de subida o con la de EAS (`eas credentials`), agregá esa huella. Para probar un build de desarrollo, la de la clave de depuración:
+1. **`APPLE_TEAM_ID`:** el Team ID de 10 caracteres de la cuenta de Apple Developer (developer.apple.com → Membership details). Es el mismo que usa Sign in with Apple. El identificador `co.eltru.app` tiene que tener la capacidad Associated Domains; la firma automática de Xcode la activa a partir de `ios.associatedDomains`.
+2. **`ANDROID_CERT_SHA256`:** las huellas SHA-256 de los certificados que firman la app, separadas por comas, con o sin `:`. La de Play sale de Play Console → Prueba y lanzamiento → Integridad de la app → Firma de apps (certificado de la clave de firma de apps). Si se distribuyen APK firmados con la clave de subida (`npm run app:instalar -- android` la muestra al terminar), agregá esa huella. Para probar un build de desarrollo, la de la clave de depuración:
 
    ```sh
    keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android | grep SHA256
@@ -158,6 +159,34 @@ Si el build falla en Skia después de un `npm ci`, `pod install` en `app/ios` vu
 `app:instalar -- android` crea la clave de subida la primera vez con keytool y una contraseña al azar. **Guardá una copia de `~/.config/truco/android/`** fuera de la Mac, por ejemplo en el gestor de contraseñas: sin ella no se puede instalar un APK nuevo encima del anterior sin desinstalarlo. Cuando la app esté en Google Play, Play App Signing firma lo que se publica y esta clave queda como clave de subida; si se pierde, Play permite reemplazarla. Si existe uno de los dos archivos y falta el otro, el comando se detiene en vez de crear otra clave. `TRUCO_CONFIG` cambia la carpeta `~/.config/truco`.
 
 La firma llega a Gradle por las propiedades `android.injected.signing.*`, las mismas que usa Android Studio, pasadas por el entorno: la contraseña no queda en la lista de procesos ni en `app/android`, que `prebuild --clean` regenera. Al terminar, el comando muestra la huella SHA-256 de la clave. Si se reparten APK firmados con ella, agregala a `ANDROID_CERT_SHA256` (ver [Cargar los datos de las cuentas](#cargar-los-datos-de-las-cuentas)).
+
+## Subir a las tiendas
+
+`npm run app:subir -- ios|android` compila el build de tienda sin EAS ni cuenta de Expo (#394). Como `app:instalar`, regenera la carpeta nativa con `expo prebuild --clean` y apunta a `https://eltru.co`.
+
+```sh
+npm run app:subir -- ios               # archiva, firma y sube a App Store Connect; después aparece en TestFlight
+npm run app:subir -- android           # .aab firmado para cargar en Play Console
+npm run app:subir -- ios --prueba      # .ipa firmado para la tienda, sin subirlo, desde cualquier commit
+```
+
+- **Desde main:** sin `--prueba`, el comando exige un checkout sin cambios en un commit de `origin/main`. App Store Connect y Play rechazan un número de build repetido, y el número es la cantidad de commits: solo los de main no se repiten.
+- **iOS:** `xcodebuild archive` y `xcodebuild -exportArchive` con firma automática del equipo `ios.appleTeamId` de `app.json` y `-allowProvisioningUpdates`. Se autentica con la clave de la API de App Store Connect de `~/.config/truco/apple/` (o, si no está, con la cuenta de Xcode), y la primera vez Xcode crea el certificado Apple Distribution (administrado en la nube) y el perfil de App Store. El archivo y el `.ipa` quedan en `~/.cache/truco/release/ios/<versión>-<build>/`. Con `--prueba`, además, el comando revisa que el perfil del `.ipa` sea de App Store: del equipo, sin dispositivos, sin depurador y con el dominio asociado.
+- **Android:** `gradlew app:bundleRelease` firmado con la clave de subida de `app:instalar`. keytool confirma la firma del `.aab`, que queda en `~/.cache/truco/release/el-truco-<versión>-<build>.aab`. Se carga a mano en Play Console › Prueba y lanzamiento › Prueba interna (o cerrada) › Crear versión. La primera vez, Play App Signing genera la clave de firma de la app, y la de `~/.config/truco/android` queda como clave de subida.
+- **Sin actualizaciones OTA:** cada cambio, aunque sea de JavaScript, es un build nuevo por la tienda. EAS Update se puede sumar más adelante.
+
+### Antes de la primera subida de iOS
+
+1. **App Store Connect › Apps › Nueva app:** plataforma iOS, nombre «El Truco», idioma principal Español (México), bundle ID `co.eltru.app` y un SKU cualquiera (por ejemplo, `eltruco`). Sin esa ficha, la subida falla.
+2. **Clave de la API de App Store Connect.** Xcode 27 guarda la cuenta de Settings › Apple Accounts en un lugar que `xcodebuild` no lee, así que la exportación falla con «No Accounts» aunque Xcode muestre la cuenta. En App Store Connect › Usuarios y acceso › Integraciones › API de App Store Connect › Claves del equipo, generá una clave con acceso **Admin**: hace falta para que Xcode cree el certificado de distribución administrado en la nube. Bajá el `.p8`, que se puede bajar una sola vez, y dejalo como `~/.config/truco/apple/AuthKey_<KEY_ID>.p8` (permisos 600). Al lado, en `app-store-connect.properties`, poné:
+
+   ```sh
+   KEY_ID=<Key ID de 10 caracteres>
+   ISSUER_ID=<Issuer ID, el UUID que aparece arriba de la lista de claves>
+   ```
+
+   `app:subir` pasa la clave a `xcodebuild` con `-authenticationKeyPath`, `-authenticationKeyID` y `-authenticationKeyIssuerID`. Sin ese archivo, prueba con la cuenta de Xcode. Guardá una copia de `~/.config/truco/apple/`, igual que la de Android.
+3. **TestFlight › Pruebas internas:** un grupo con los testers del equipo. Los builds internos no pasan por revisión; los externos, por una revisión corta de Apple.
 
 ## Versión, íconos y pantalla de inicio
 
