@@ -133,7 +133,7 @@ npm run app:instalar -- android                      # el teléfono conectado po
 npm run app:instalar -- android --dispositivo R5CT   # una serie de adb o el nombre de un AVD
 ```
 
-- **iOS:** compila y abre la app con `expo run:ios --configuration Release` en el iPhone emparejado, firmada con el certificado Apple Development. El build reemplaza al cliente de desarrollo; para volver a él, `npm run app:nativo -- ios --fisico`.
+- **iOS:** compila y abre la app con `expo run:ios --configuration Release` en el iPhone emparejado, firmada con el certificado Apple Development. Si el iPhone está bloqueado, la app queda instalada y el comando avisa que hay que abrirla a mano. El build reemplaza al cliente de desarrollo; para volver a él, `npm run app:nativo -- ios --fisico`.
 - **Android:** compila con Gradle solo para la arquitectura del dispositivo, comprueba con apksigner que el APK quedó firmado con la clave de subida, lo guarda en `~/.cache/truco/release/el-truco-<versión>-<build>.apk` y lo instala con adb. Si el teléfono tiene el cliente de desarrollo, firmado con la clave de depuración, o un build más nuevo, adb no instala encima: `--reemplazar` lo desinstala antes, y se pierde la sesión guardada en el teléfono.
 - **Número de build:** la cantidad de commits de la rama. Una rama atrasada respecto del build instalado necesita `--reemplazar` en Android.
 
