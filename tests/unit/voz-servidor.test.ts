@@ -15,6 +15,8 @@ for (const archivo of ["compose.production.yaml", "compose.yaml"]) {
     assert.doesNotMatch(conf, /tls_port:\s*[1-9]/);
     assert.doesNotMatch(conf, /google|twilio|krisp/i);
     assert.match(conf, /webhook:[\s\S]*http:\/\/api:3001\/interno\/voz-propia/);
+    // Solo la API crea salas: un token viejo no puede revivir una sala cerrada.
+    assert.match(conf, /room:\s*\n\s*auto_create:\s*false/);
   });
 
   test(`${archivo}: la API recibe la voz propia apagada por defecto`, () => {

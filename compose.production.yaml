@@ -194,6 +194,7 @@ configs:
         enabled: true
         udp_port: 3478
       room:
+        auto_create: false
         empty_timeout: 300
       keys:
         "${LIVEKIT_API_KEY:-}": "${LIVEKIT_API_SECRET:-}"

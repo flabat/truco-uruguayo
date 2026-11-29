@@ -143,6 +143,7 @@ configs:
         enabled: true
         udp_port: ${VOZ_TURN_PORT:-3478}
       room:
+        auto_create: false
         empty_timeout: 300
       keys:
         voz-local: secreto-de-desarrollo-de-la-voz-local
