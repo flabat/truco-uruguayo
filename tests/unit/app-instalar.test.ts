@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  arquitectura, conDosPuntos, entornoDeFirma, escribirPropiedades, hayQueDesinstalar, huellaDeApksigner, huellaDeKeytool, leerArgumentos,
+  appDeDevicectl, arquitectura, conDosPuntos, entornoDeFirma, escribirPropiedades, hayQueDesinstalar, huellaDeApksigner, huellaDeKeytool, leerArgumentos,
   leerPropiedades, nombreDelApk, rutasDeFirma, ultimaVersion,
 } from "../../scripts/app-instalar-opciones.ts";
 
@@ -98,4 +98,15 @@ test("adb pide desinstalar si la app instalada tiene otra firma o un build mayor
 
 test("el APK guardado lleva la versión y el número de build", () => {
   assert.equal(nombreDelApk("0.1.0", 1234), "el-truco-0.1.0-1234.apk");
+});
+
+test("devicectl dice qué build del iPhone está instalado y en qué carpeta", () => {
+  const lista = { result: { apps: [
+    { bundleIdentifier: "com.otra.app", bundleVersion: "9", url: "file:///private/var/containers/Bundle/Application/AAA/Otra.app/" },
+    { bundleIdentifier: "co.eltru.app", bundleVersion: "420", url: "file:///private/var/containers/Bundle/Application/5D23/ElTruco.app/" },
+  ] } };
+  assert.deepEqual(appDeDevicectl(lista, "co.eltru.app"),
+    { version: "420", ubicacion: "file:///private/var/containers/Bundle/Application/5D23/ElTruco.app/" });
+  assert.equal(appDeDevicectl({ result: { apps: [] } }, "co.eltru.app"), undefined);
+  assert.equal(appDeDevicectl({}, "co.eltru.app"), undefined);
 });

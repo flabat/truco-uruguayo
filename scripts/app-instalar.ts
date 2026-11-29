@@ -5,12 +5,12 @@
 // subida de ~/.config/truco/android (la crea la primera vez), comprueba la firma e instala con adb.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  arquitectura, type ClaveDeSubida, entornoDeFirma, escribirPropiedades, hayQueDesinstalar, huellaDeApksigner, huellaDeKeytool,
+  type AppInstalada, appDeDevicectl, arquitectura, type ClaveDeSubida, entornoDeFirma, escribirPropiedades, hayQueDesinstalar, huellaDeApksigner, huellaDeKeytool,
   leerArgumentos, leerPropiedades, nombreDelApk, type OpcionesInstalar, rutasDeFirma, ultimaVersion, USO,
 } from "./app-instalar-opciones.ts";
 import { URL_VPS } from "./app-nativo-opciones.ts";
@@ -26,6 +26,7 @@ const inicio = performance.now();
 const decir = (texto: string) => console.log(`[app:instalar ${((performance.now() - inicio) / 1000).toFixed(1)} s] ${texto}`);
 
 interface DatosApp { version: string; build: number; bundle: string; paquete: string }
+interface Resultado { destino: Destino; abierta: boolean }
 
 function datosApp(): DatosApp {
   const { version, ios, android } = JSON.parse(readFileSync(join(dirApp, "app.json"), "utf8")).expo as {
@@ -52,16 +53,43 @@ function buildDeInfoPlist(): string | undefined {
   try { return salida("plutil", ["-extract", "CFBundleVersion", "raw", join(dirIos, proyecto, "Info.plist")]); } catch { return undefined; }
 }
 
-async function instalarIos(opciones: OpcionesInstalar, app: DatosApp): Promise<Destino> {
+function appEnIphone(destino: Destino, bundle: string): AppInstalada | undefined {
+  const dir = mkdtempSync(join(tmpdir(), "truco-devicectl-"));
+  try {
+    const archivo = join(dir, "apps.json");
+    salida("xcrun", ["devicectl", "device", "info", "apps", "--device", destino.id, "--bundle-id", bundle, "--json-output", archivo]);
+    return appDeDevicectl(JSON.parse(readFileSync(archivo, "utf8")), bundle);
+  } catch {
+    return undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function instalarIos(opciones: OpcionesInstalar, app: DatosApp): Promise<Resultado> {
   const destino = iphoneFisico(opciones.dispositivo);
   decir(`Destino: ${destino.nombre} (${destino.id})`);
   const env = entornoRelease();
   await regenerar("ios", env);
   const enPlist = buildDeInfoPlist();
   if (enPlist !== String(app.build)) throw new Error(`Info.plist quedó con el build ${enPlist ?? "(ninguno)"} en vez de ${app.build}.`);
-  // Con el UDID del iPhone, Expo compila firmado con el certificado Apple Development, instala y abre la app.
-  await correr("npx", ["expo", "run:ios", "--configuration", "Release", "--device", destino.id, "--no-bundler"], { cwd: dirApp, env });
-  return destino;
+  const antes = appEnIphone(destino, app.bundle);
+  try {
+    // Con el UDID del iPhone, Expo compila firmado con el certificado Apple Development, instala y abre la app.
+    await correr("npx", ["expo", "run:ios", "--configuration", "Release", "--device", destino.id, "--no-bundler"], { cwd: dirApp, env });
+    return { destino, abierta: true };
+  } catch (e) {
+    // Expo falla también cuando instaló bien pero no pudo abrir la app, casi siempre porque el iPhone está bloqueado.
+    const despues = appEnIphone(destino, app.bundle);
+    if (despues?.version !== String(app.build) || !despues.ubicacion || despues.ubicacion === antes?.ubicacion) throw e;
+    try {
+      salida("xcrun", ["devicectl", "device", "process", "launch", "--device", destino.id, "--terminate-existing", app.bundle]);
+      return { destino, abierta: true };
+    } catch {
+      decir("La app quedó instalada, pero no la pude abrir: desbloqueá el iPhone y abrila a mano.");
+      return { destino, abierta: false };
+    }
+  }
 }
 
 // --- Android ---
@@ -128,7 +156,7 @@ function instalarApk(destino: Destino, apk: string, paquete: string, reemplazar:
   }
 }
 
-async function instalarAndroid(opciones: OpcionesInstalar, app: DatosApp): Promise<Destino> {
+async function instalarAndroid(opciones: OpcionesInstalar, app: DatosApp): Promise<Resultado> {
   const destino = await emulador(opciones.dispositivo, decir);
   const abi = arquitectura(adb(destino.id, "shell", "getprop", "ro.product.cpu.abi"));
   decir(`Destino: ${destino.nombre} (${destino.id}, ${abi})`);
@@ -156,7 +184,7 @@ async function instalarAndroid(opciones: OpcionesInstalar, app: DatosApp): Promi
   instalarApk(destino, apk, app.paquete, opciones.reemplazar);
   adb(destino.id, "shell", "am", "start", "-n", `${app.paquete}/.MainActivity`);
   decir(`Huella SHA-256 de la clave de subida, para ANDROID_CERT_SHA256 si se reparte este APK: ${huellaClave}`);
-  return destino;
+  return { destino, abierta: true };
 }
 
 // --- Principal ---
@@ -171,8 +199,8 @@ async function main() {
   }
   const app = datosApp();
   decir(`El Truco ${app.version} (build ${app.build}) en Release para ${opciones.plataforma}, contra ${URL_VPS}.`);
-  const destino = opciones.plataforma === "ios" ? await instalarIos(opciones, app) : await instalarAndroid(opciones, app);
-  decir(`Listo: El Truco ${app.version} (${app.build}) instalado y abierto en ${destino.nombre}.`);
+  const { destino, abierta } = opciones.plataforma === "ios" ? await instalarIos(opciones, app) : await instalarAndroid(opciones, app);
+  decir(`Listo: El Truco ${app.version} (${app.build}) instalado${abierta ? " y abierto" : ""} en ${destino.nombre}.`);
 }
 
 main().catch(e => {

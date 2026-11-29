@@ -128,4 +128,18 @@ export function huellaDeKeytool(texto: string): string | undefined {
 export const hayQueDesinstalar = (texto: string) =>
   /INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_FAILED_VERSION_DOWNGRADE|signatures do not match/i.test(texto);
 
+export interface AppInstalada { version?: string; ubicacion?: string }
+
+/**
+ * De la salida de `xcrun devicectl device info apps --json-output`, el build instalado de la app y su carpeta.
+ * iOS mueve la app a otra carpeta en cada instalación: si cambia, el build es nuevo aunque el número se repita.
+ */
+export function appDeDevicectl(
+  lista: { result?: { apps?: { bundleIdentifier?: string; bundleVersion?: string; url?: string }[] } },
+  bundle: string,
+): AppInstalada | undefined {
+  const app = lista.result?.apps?.find(a => a.bundleIdentifier === bundle);
+  return app && { version: app.bundleVersion, ubicacion: app.url };
+}
+
 export const nombreDelApk = (version: string, build: number) => `el-truco-${version}-${build}.apk`;
