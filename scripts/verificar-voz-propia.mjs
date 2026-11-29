@@ -216,7 +216,7 @@ async function comprobarReal({ id, ruta, sala, jugadores: [a, b] }) {
   await esperar(async () => await enVoz() === JSON.stringify([a.asiento, b.asiento].sort()), 20_000,
     "Los webhooks de LiveKit no marcaron a los dos asientos en la voz");
   const salida = await post(conVoz.base, ruta + "/abandonar", b.cookie);
-  assert.equal(salida.status, 200, "El segundo jugador no pudo dejar la mesa");
+  assert.equal(salida.status, 204, "El segundo jugador no pudo dejar la mesa");
   await esperar(async () => !(await salas.participantes(sala)).includes("asiento-" + b.asiento), 15_000,
     "Dejar la mesa no sacó de la sala de voz a ese asiento");
   await esperar(async () => await enVoz() === JSON.stringify([a.asiento]), 15_000,
