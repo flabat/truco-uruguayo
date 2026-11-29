@@ -19,6 +19,12 @@
 	handle /api/* {
 		reverse_proxy api:3001
 	}
+	# Señalización de la voz propia (LiveKit). La API de administración (/twirp) no se publica.
+	@voz path /voz/rtc /voz/rtc/*
+	handle @voz {
+		uri strip_prefix /voz
+		reverse_proxy voz:7880
+	}
 	@identidad path /realms/mesa/* /resources/*
 	handle @identidad {
 		reverse_proxy identidad:8080
