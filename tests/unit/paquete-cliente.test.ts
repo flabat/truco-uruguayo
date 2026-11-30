@@ -70,6 +70,15 @@ test("un error HTTP conserva el estado y el mensaje del servidor", async () => {
   assert.equal(mensajeDe(new TypeError("red")), "No se pudo contactar con el servidor. Revisá tu conexión.");
 });
 
+test("un 429 muestra el aviso del tope tal como lo manda la API", async () => {
+  const aviso = "Creaste demasiadas mesas seguidas. Probá de nuevo en 30 segundos.";
+  const cliente = crearCliente({ fetch: fetchFalso({ status: 429, cuerpo: { error: aviso } }).fetch });
+  const error = await cliente.pedir("/api/mesas", { modo: "1v1" }).catch(e => e);
+  assert.ok(error instanceof ErrorMesa);
+  assert.equal(error.status, 429);
+  assert.equal(mensajeDe(error), aviso);
+});
+
 test("una respuesta 204 resuelve sin cuerpo", async () => {
   const llamadas: Llamada[] = [];
   const fetch = (async (url: string, init: RequestInit) => {

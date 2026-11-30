@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, leerCuerpo } from "./http.ts";
+import { ErrorLimite, sinLimites, type Limites } from "./limites.ts";
 import { posicionDeReporte, prepararReporte, type CursorReporte } from "./reporte-contexto.ts";
 
 export const rutaReporte = /^\/api\/mesas\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/reportes$/i;
@@ -76,7 +77,7 @@ async function guardar(db: PoolClient, web: URL, jugador: string, mesa: string, 
   return contexto.url;
 }
 
-export async function atenderReporte(pool: Pool, web: URL, mesa: string, req: IncomingMessage, res: ServerResponse) {
+export async function atenderReporte(pool: Pool, web: URL, mesa: string, req: IncomingMessage, res: ServerResponse, limites: Limites = sinLimites) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   try {
@@ -87,6 +88,7 @@ export async function atenderReporte(pool: Pool, web: URL, mesa: string, req: In
     if (!origenValido(req, web)) throw new ErrorPeticion(403, "El origen no corresponde al juego.");
     const jugador = await jugadorDeSesion(pool, req);
     if (!jugador) throw new ErrorPeticion(401, "Ingresá al juego para reportar una jugada.");
+    limites.controlar("reportes", req, jugador.id);
     const cursor = await leerCursor(req);
     const db = await pool.connect();
     try {
@@ -104,6 +106,7 @@ export async function atenderReporte(pool: Pool, web: URL, mesa: string, req: In
     }
   } catch (error) {
     if (!(error instanceof ErrorPeticion)) throw error;
+    if (error instanceof ErrorLimite) res.setHeader("Retry-After", String(error.espera));
     res.writeHead(error.status, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
   }
 }
