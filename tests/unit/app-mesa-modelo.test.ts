@@ -12,6 +12,8 @@ import {
 import { entreCartas, vueltaCompleta } from "@eltruco/cliente/secuencia-de-mesa.ts";
 import { pausaDeVoz } from "@eltruco/cliente/voces.ts";
 import { mesaDe, mesaTercetosDe, partidaDe, partidaTercetosDe, vistaDe } from "./fixtures/app-mesa.ts";
+import { conVozPropia } from "../../app/src/voz/vista.ts";
+import { vozApagada } from "../../app/src/voz/estado.ts";
 
 const enReposo = { presentando: false };
 
@@ -705,4 +707,30 @@ test("espectador: un envido querido que llega junto muestra en cada paso su voz,
     indicaciones: [{ emisor: 2, destinatario: 0, frase: "veni", vuelta: 1, indiceAccion: 2 }],
   });
   assert.deepEqual(mesaDeEspectador(conFrase, { voz: cuenta }).voces, [{ asiento: 2, texto: "Ana, vení", indice: 0 }]);
+});
+
+test("el modelo marca los asientos que están en la voz", () => {
+  const mesa = mesaDe("2v2", 0);
+  mesa.asientos[1].enVoz = true;
+  mesa.asientos[2].enVoz = true;
+  const m = mesaDeJugador(mesa, partidaDe(vistaDe(4, 0)), enReposo);
+  assert.deepEqual(m.asientos.map(a => a.enVoz), [false, true, true, false]);
+  assert.deepEqual(m.asientos.map(a => a.hablando || a.silenciadoEnVoz), [false, false, false, false]);
+});
+
+test("el visor del espectador no muestra la voz propia", () => {
+  const m = mesaDeEspectador(observadaDe());
+  assert.ok(m.asientos.every(a => !a.enVoz && !a.hablando && !a.silenciadoEnVoz));
+});
+
+test("estando en la voz se ilumina quien habla y se tacha a quien se silenció", () => {
+  const mesa = mesaDe("2v2", 0);
+  for (const a of mesa.asientos) a.enVoz = true;
+  const base = mesaDeJugador(mesa, partidaDe(vistaDe(4, 0)), enReposo);
+  const conectada = { ...vozApagada, fase: "conectada" as const, hablando: [0, 2], seSilenciaron: [3] };
+  const m = conVozPropia(base, conectada);
+  assert.deepEqual(m.asientos.map(a => a.hablando), [true, false, true, false]);
+  assert.deepEqual(m.asientos.map(a => a.silenciadoEnVoz), [false, false, false, true]);
+  // Fuera de la voz no se sabe quién habla: la mesa queda igual.
+  assert.equal(conVozPropia(base, { ...conectada, fase: "apagada" }), base);
 });

@@ -63,6 +63,10 @@ interface Props {
   hapticos?: boolean;
   /** Arriba del paño: el aviso de que se espera a alguien que se desconectó. */
   aviso?: ReactNode;
+  /** En la barra: el micrófono de la voz propia mientras dura la voz. */
+  microfono?: ReactNode;
+  /** Un punto en las pestañas de la tira. */
+  avisosDePestana?: Partial<Record<Pestana, boolean>>;
 }
 
 type HojaAbierta = "cantos" | Pestana | null;
@@ -73,6 +77,7 @@ type HojaAbierta = "cantos" | Pestana | null;
  */
 export function MesaPantalla({
   mesa, senas, hojaCantos, acciones, cantosBloqueados = false, extra, rechazos, conectada, eventos, liviano = false, hapticos = false, aviso,
+  microfono, avisosDePestana,
 }: Props) {
   const ventana = useWindowDimensions();
   const area = useSafeAreaInsets();
@@ -189,7 +194,7 @@ export function MesaPantalla({
           {conFin ? null : <Estado rect={geometria.estado} estado={mesa.estado} fila={franjaDeSenas(senas, acciones.indicar)} />}
           {/* En el escritorio, lo de Más está siempre a la vista en el panel derecho: no hay ☰. */}
           <Barra rect={geometria.barra} tanteador={mesa.tanteador} conectada={conectada} eventos={eventos} liviano={liviano}
-            abrirMas={geometria.paneles ? undefined : () => abrir("mas")} />
+            abrirMas={geometria.paneles ? undefined : () => abrir("mas")} microfono={microfono} />
           {mesa.propio != null ? (
             <ManoPropia mano={mano} pano={geometria.pano} habilitada={puedeJugarCarta}
               jugar={acciones.jugarCarta} rechazos={rechazos} sinGesto={jugarSinGesto} hapticos={hapticos} />
@@ -217,7 +222,7 @@ export function MesaPantalla({
             <Paneles paneles={geometria.paneles} titulos={titulos} extra={extra}
               recibidas={senas.tipo === "silencio" ? <SenasRecibidas recibidas={senas.recibidas} /> : null} />
           ) : null}
-          {geometria.tira && !abierta ? <Tira rect={geometria.tira} tercetos={tercetos} abierta={abierta} abrir={abrir} /> : null}
+          {geometria.tira && !abierta ? <Tira rect={geometria.tira} tercetos={tercetos} abierta={abierta} abrir={abrir} avisos={avisosDePestana} /> : null}
           <Hoja key={abierta ?? "cerrada"} abierta={abierta !== null} cerrable={cerrable} alCerrar={cerrar} alMedir={medir}
             rect={geometria.hoja} relleno={area.bottom} etiqueta={abierta === "cantos" ? hojaCantos?.encabezado ?? "Cantos" : abierta ? titulos[abierta] : ""}>
             {contenido}
