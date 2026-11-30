@@ -134,18 +134,22 @@ test("crea Apple primero en la lista, con el equipo, la clave y los tokens guard
   assert.equal(creado.alias, "apple");
   assert.equal(creado.displayName, "Apple");
   assert.equal(creado.storeToken, true);
+  // Apple solo entrega correos verificados, incluidas las direcciones de retransmisión, a las que no llega la verificación.
+  assert.equal(creado.trustEmail, true);
   assert.equal(creado.config.teamId, "EQUIPO1234");
   assert.equal(creado.config.keyId, "CLAVE12345");
   assert.equal(creado.config.guiOrder, "0");
   assert.ok(!resultado.salida.includes(token) && !resultado.salida.includes(secreto));
 });
 
-test("la rotación de Apple lo devuelve al primer lugar", async t => {
-  const existente = { alias: "apple", providerId: "apple", config: { clientId: "anterior", guiOrder: "5" } };
+test("la rotación de Apple lo devuelve al primer lugar y confía en su correo", async t => {
+  const existente = { alias: "apple", providerId: "apple", trustEmail: false, config: { clientId: "anterior", guiOrder: "5" } };
   const admin = await administrador(t, [200, existente], [204]);
   const resultado = await ejecutar("apple", admin.url, credencialesApple);
   assert.equal(resultado.codigo, 0, resultado.salida);
-  assert.equal(JSON.parse(admin.peticiones[1].cuerpo).config.guiOrder, "0");
+  const cambiado = JSON.parse(admin.peticiones[1].cuerpo);
+  assert.equal(cambiado.config.guiOrder, "0");
+  assert.equal(cambiado.trustEmail, true);
 });
 
 test("las credenciales del otro proveedor no habilitan un alta incompleta", async t => {

@@ -103,7 +103,7 @@ Abrí **Ingresar al juego** desde una ventana privada. Elegí el proveedor, comp
 
 Si el jugador entró primero con Google y después elige Facebook con el mismo correo, Keycloak puede pedirle que vuelva a ingresar con Google para verificar la cuenta existente. Al completar la vinculación, ambos botones deben llevar al mismo ID de jugador y a la misma mesa.
 
-El comando que activa un proveedor conserva su flujo de primer ingreso y sus permisos si ya existía. Revisá los permisos y quitá los adicionales si solo usás el ingreso. Comprobá que el flujo exige demostrar el control de la cuenta antes de vincularla. Conservá **Trust email** desactivado. Si el correo de confirmación resulta insuficiente, configurá la verificación con el método de ingreso original. Si Facebook omite el correo y el realm lo exige, el jugador puede completarlo al revisar su perfil. La identidad del jugador se guarda por emisor y sujeto de Keycloak. [Vinculación de identidades en Keycloak](https://www.keycloak.org/docs/latest/server_admin/#_identity_broker)
+El comando que activa un proveedor conserva su flujo de primer ingreso y sus permisos si ya existía. Revisá los permisos y quitá los adicionales si solo usás el ingreso. Comprobá que el flujo exige demostrar el control de la cuenta antes de vincularla. Conservá **Trust email** desactivado en Google, Facebook y Discord; Apple es la excepción (ver [Habilitar Sign in with Apple](#habilitar-sign-in-with-apple)). Si el correo de confirmación resulta insuficiente, configurá la verificación con el método de ingreso original. Si Facebook omite el correo y el realm lo exige, el jugador puede completarlo al revisar su perfil. La identidad del jugador se guarda por emisor y sujeto de Keycloak. [Vinculación de identidades en Keycloak](https://www.keycloak.org/docs/latest/server_admin/#_identity_broker)
 
 ## Habilitar Sign in with Apple
 
@@ -122,7 +122,11 @@ Apple exige este ingreso en la app porque ofrece Google y Discord. Hace falta el
 
 La extensión firma el secreto con la clave en cada ingreso, así que no hay un secreto que venza. Keycloak guarda los tokens de Apple (`storeToken`) para que la API los revoque al eliminar una cuenta, como exige Apple. Apple entrega el nombre solo en el primer ingreso y puede ocultar el correo del jugador.
 
-Si el jugador oculta su correo, Apple le da una dirección de retransmisión (`@privaterelay.appleid.com`) que solo acepta mensajes de remitentes registrados. Keycloak manda correos cuando el realm tiene SMTP: verificación, vinculación y recuperación. Para que lleguen, registrá el dominio y la dirección remitente de Keycloak en el servicio de retransmisión de Apple. [Configurar la retransmisión privada de correo](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/)
+Si el jugador oculta su correo, Apple le da una dirección de retransmisión (`@privaterelay.appleid.com`) que solo acepta mensajes de remitentes registrados.
+
+El proveedor `apple` tiene **Trust email** activado: Apple solo entrega correos que verificó, también los de retransmisión, y su token trae `email_verified`. Keycloak copia ese valor al crear la cuenta, así que el jugador no recibe la verificación del realm, que en una dirección de retransmisión no llegaría si el remitente no está registrado. Vincular una cuenta existente con el mismo correo sigue pidiendo la verificación o el reingreso del flujo de primer ingreso. El cambio no toca las cuentas ya creadas: si una quedó esperando la verificación, marcá su correo como verificado y quitale la acción **Verify Email** desde la consola de Keycloak.
+
+Keycloak igual puede mandar otros correos a las cuentas de Apple, como el de vinculación. Para que lleguen, registrá el dominio remitente de Keycloak (`eltru.co`) en **Certificates, Identifiers & Profiles › Services › Sign in with Apple for Email Communication**. Apple acepta el mensaje si pasa SPF con el dominio del remitente del sobre o DKIM con el dominio del `From:`, y rebota el resto. Incluí al proveedor de SMTP en el registro SPF del dominio. [Configurar la retransmisión privada de correo](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/)
 
 ### Notificaciones de Apple
 

@@ -104,7 +104,10 @@ async function configurar() {
       enabled: true,
       linkOnly: false,
       hideOnLogin: false,
-      trustEmail: false,
+      // Apple solo entrega correos que verificó, incluidas las direcciones de retransmisión de «Ocultar mi correo», que
+      // no reciben la verificación de Keycloak. Keycloak copia su `email_verified` al crear la cuenta; vincular una
+      // cuenta existente sigue pidiendo la verificación del flujo de primer ingreso. Los demás no confían en el correo.
+      trustEmail: proveedor === "apple",
       // Los tokens de Apple se guardan para revocarlos al eliminar la cuenta, como exige Apple.
       storeToken: proveedor === "apple",
       // El jugador puede leer su token guardado; la API lo pide al ingresar con el token de acceso del jugador.
