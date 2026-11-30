@@ -68,3 +68,11 @@ test("los íconos versionados tienen el tamaño y la transparencia que piden las
   const archivos = iconos("").map((icono) => `./assets/icono/${icono.archivo}`);
   for (const ruta of [...esperados.keys(), expo.icon]) assert.ok(archivos.includes(ruta), `${ruta} sale de scripts/app-iconos.mjs`);
 });
+
+test("la voz web usa livekit-client con versión exacta y licencia compatible con AGPL", async () => {
+  const app = JSON.parse(await readFile(new URL("../../app/package.json", import.meta.url), "utf8"));
+  assert.equal(app.dependencies["livekit-client"], "2.25.0");
+  const paquete = JSON.parse(await readFile(new URL("../../node_modules/livekit-client/package.json", import.meta.url), "utf8"));
+  assert.equal(paquete.version, "2.25.0");
+  assert.equal(paquete.license, "Apache-2.0");
+});
