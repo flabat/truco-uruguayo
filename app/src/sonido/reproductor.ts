@@ -16,6 +16,8 @@ export interface MotorAudio {
   pista(nombre: string): PistaAudio;
   /** Deja los archivos listos para sonar sin demora. */
   precargar(fuentes: readonly number[]): Promise<void>;
+  /** Configura la sesión de audio del juego. Se llama antes del primer sonido y al salir de la voz. */
+  modoDeJuego?(): Promise<void>;
 }
 
 export interface Recursos {
@@ -50,6 +52,10 @@ export interface Reproductor {
   /** Lee la preferencia guardada. Hasta entonces, el sonido está encendido. */
   cargarPreferencia(): Promise<void>;
   suscribir(alCambiar: () => void): () => void;
+  /** Multiplica el volumen de las voces y los efectos (0 a 1). Con 0 no suenan y se corta lo que sonaba. */
+  fijarVolumen(factor: number): void;
+  /** Durante la voz propia, LiveKit maneja la sesión de audio. Al soltarla vuelve el modo del juego. */
+  cederSesion(si: boolean): void;
 }
 
 export const claveSonido = "truco.sonido";
@@ -65,14 +71,21 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
   const sonando = new Set<number>();
   const usadas = new Set<string>();
   const oyentes = new Set<() => void>();
+  let factor = 1;
+  let cedida = false;
+  let modoListo: Promise<void> | null = null;
 
   if (o.esWeb) o.escucharPrimerGesto?.(() => { desbloqueado = true; });
 
+  const prepararModo = () => {
+    if (!cedida && motor.modoDeJuego) modoListo ??= motor.modoDeJuego().catch(() => {});
+  };
   const pista = (nombre: string) => {
+    prepararModo();
     usadas.add(nombre);
     return motor.pista(nombre);
   };
-  const puedeSonar = () => activo && desbloqueado;
+  const puedeSonar = () => activo && desbloqueado && factor > 0;
 
   async function avanzar(asiento: number) {
     if (sonando.has(asiento)) return;
@@ -84,7 +97,7 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
     try {
       for (const fuente of siguiente) {
         if (mia !== generacion) return;
-        await pista("voz-" + asiento).reproducir(fuente, 1);
+        await pista("voz-" + asiento).reproducir(fuente, factor);
       }
     } finally {
       if (mia === generacion) {
@@ -146,7 +159,7 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
     reproducirEfecto(nombre, opciones) {
       const fuente = o.recursos.efectos[nombre];
       if (!puedeSonar() || fuente === undefined) return;
-      void pista("efecto-" + nombre).reproducir(fuente, Math.max(0, Math.min(1, opciones?.volumen ?? 1)));
+      void pista("efecto-" + nombre).reproducir(fuente, Math.max(0, Math.min(1, opciones?.volumen ?? 1)) * factor);
     },
     async precargar(asientos) {
       const fuentes = [
@@ -176,6 +189,17 @@ export function crearReproductor(motor: MotorAudio, o: OpcionesReproductor): Rep
     suscribir(alCambiar) {
       oyentes.add(alCambiar);
       return () => { oyentes.delete(alCambiar); };
+    },
+    fijarVolumen(valor) {
+      const nuevo = Math.max(0, Math.min(1, Number.isFinite(valor) ? valor : 1));
+      if (nuevo === 0 && factor > 0) callar();
+      factor = nuevo;
+    },
+    cederSesion(si) {
+      if (si === cedida) return;
+      cedida = si;
+      modoListo = null;
+      prepararModo();
     },
   };
   return reproductor;

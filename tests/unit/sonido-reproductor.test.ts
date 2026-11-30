@@ -219,3 +219,52 @@ test("una finalización tardía nunca interrumpe el siguiente clip de la misma p
   await segundo;
   assert.deepEqual(liberados, [100, 101]);
 });
+
+test("los cantos y los efectos bajan a la mitad mientras otro habla en la voz", () => {
+  const f = motorFalso();
+  const r = nativo(f.motor);
+  r.fijarVolumen(0.5);
+  r.reproducirVoz(0, { tipo: "canto", canto: "truco" });
+  r.reproducirEfecto("naipe", { volumen: 0.5 });
+  r.fijarVolumen(1);
+  r.reproducirEfecto("ficha");
+  assert.deepEqual(f.sonados.map(s => [s.pista, s.volumen]), [["voz-0", 0.5], ["efecto-naipe", 0.25], ["efecto-ficha", 1]]);
+});
+
+test("en una plataforma con eco no suenan durante la voz y se corta lo que sonaba", () => {
+  const f = motorFalso();
+  const r = nativo(f.motor);
+  r.reproducirVoz(0, { tipo: "canto", canto: "truco" });
+  r.fijarVolumen(0);
+  assert.ok(f.detenidas.includes("voz-0"));
+  r.reproducirVoz(1, { tipo: "canto", canto: "quiero" });
+  r.reproducirEfecto("ficha");
+  assert.deepEqual(f.sonados.map(s => s.pista), ["voz-0"]);
+  r.fijarVolumen(1);
+  r.reproducirEfecto("ficha");
+  assert.deepEqual(f.sonados.map(s => s.pista), ["voz-0", "efecto-ficha"]);
+});
+
+test("durante la voz no se toca el modo de audio y al salir vuelve el del juego", () => {
+  const f = motorFalso();
+  let modos = 0;
+  const r = nativo({ ...f.motor, modoDeJuego: async () => { modos++; } });
+  r.reproducirEfecto("ficha");
+  r.reproducirEfecto("naipe");
+  assert.equal(modos, 1);
+  r.cederSesion(true);
+  r.reproducirEfecto("ficha");
+  assert.equal(modos, 1);
+  r.cederSesion(false);
+  assert.equal(modos, 2);
+});
+
+test("quien no entra a la voz oye todo igual", () => {
+  const f = motorFalso();
+  let modos = 0;
+  const r = nativo({ ...f.motor, modoDeJuego: async () => { modos++; } });
+  r.reproducirVoz(1, { tipo: "canto", canto: "truco" });
+  r.reproducirEfecto("naipe", { volumen: 0.5 });
+  assert.deepEqual(f.sonados.map(s => s.volumen), [1, 0.5]);
+  assert.equal(modos, 1);
+});
