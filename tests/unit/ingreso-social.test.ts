@@ -72,7 +72,8 @@ for (const [proveedor, campoId, campoSecreto] of [
     assert.equal(creado.enabled, true);
     assert.equal(creado.hideOnLogin, false);
     assert.equal(creado.linkOnly, false);
-    assert.equal(creado.trustEmail, false);
+    // Keycloak copia el `email_verified` de Google. Facebook y Discord no pasan por OIDC: confiar los marcaría verificados igual.
+    assert.equal(creado.trustEmail, proveedor === "google");
     assert.equal(creado.storeToken, false);
     assert.equal(creado.firstBrokerLoginFlowAlias, "first broker login");
     assert.equal(creado.config.clientId, "aplicacion");
@@ -93,7 +94,7 @@ for (const concurrente of [false, true]) {
   const caso = concurrente ? "si otra operación acaba de crear el alias" : "en un proveedor existente";
   test(`rota el secreto y conserva el flujo y la configuración ${caso}`, async t => {
     const existente = {
-      alias: "google", providerId: "google", displayName: "Mi Google",
+      alias: "google", providerId: "google", displayName: "Mi Google", trustEmail: false,
       firstBrokerLoginFlowAlias: "vincular-con-verificacion",
       config: { clientId: "anterior", clientSecret: "**********", defaultScope: "openid profile" },
     };
@@ -118,6 +119,7 @@ for (const concurrente of [false, true]) {
     assert.equal(actualizado.config.clientId, "nueva");
     assert.equal(actualizado.config.clientSecret, secreto);
     assert.equal(actualizado.config.prompt, "select_account");
+    assert.equal(actualizado.trustEmail, true);
   });
 }
 

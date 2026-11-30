@@ -44,14 +44,14 @@ function admin(ruta, status = 200, method = "GET", datos) {
   if (status === 200) return JSON.parse(respuesta.body);
 }
 
-function alta(realm, nombre, correo, acciones = []) {
+function alta(realm, nombre, correo, acciones = [], verificado = false) {
   return admin(realm + "/users", 201, "POST", {
     username: realm === local ? correo : nombre.toLowerCase(),
     firstName: nombre,
     lastName: "Prueba",
     email: correo,
     enabled: true,
-    emailVerified: false,
+    emailVerified: verificado,
     requiredActions: acciones,
     credentials: [{ type: "password", value: clave, temporary: false }],
   });
@@ -214,6 +214,40 @@ try {
     assert.deepEqual(admin(local + "/users/" + sinVinculo + "/federated-identity"), []);
   });
 
+  // Google y Apple confían en el correo (configurar-ingreso-social.mjs): Keycloak copia el `email_verified` del token.
+  const instanciaGoogle = local + "/identity-provider/instances/google";
+  admin(instanciaGoogle, 204, "PUT", { ...admin(instanciaGoogle), trustEmail: true });
+  const deUsuario = correo => mensajes.filter(mensaje => mensaje.includes("To: " + correo));
+
+  const confiada = "confiada@example.test";
+  alta(upstream, "Confiada", confiada, [], true);
+  await conPagina(async page => {
+    await ingresoSocial(page, "google", "Confiada");
+    await expect.poll(async () => (await page.request.get(usuarioLocal)).status()).toBe(200);
+  });
+  const [cuentaConfiada] = admin(local + "/users?exact=true&email=" + encodeURIComponent(confiada));
+  assert.equal(cuentaConfiada.emailVerified, true);
+  assert.deepEqual(cuentaConfiada.requiredActions ?? [], []);
+  assert.deepEqual(deUsuario(confiada), []);
+
+  alta(upstream, "SinVerificar", "sinverificar@example.test");
+  await conPagina(async page => {
+    await ingresoSocial(page, "google", "SinVerificar");
+    await comprobarVerificacion(page);
+    await enlaceDeCorreo("sinverificar@example.test", "Verify email");
+  });
+
+  const colisionConfiada = "colisionconfiada@example.test";
+  alta(upstream, "ColisionConfiada", colisionConfiada, [], true);
+  const sinVinculoConfiada = alta(local, "ColisionConfiada", colisionConfiada);
+  await conPagina(async page => {
+    await ingresoSocial(page, "google", "ColisionConfiada");
+    await page.locator("#linkAccount").click();
+    await enlaceDeCorreo(colisionConfiada, "Link");
+    assert.equal((await page.request.get(usuarioLocal)).status(), 401);
+    assert.deepEqual(admin(local + "/users/" + sinVinculoConfiada + "/federated-identity"), []);
+  });
+
   const correo = "alta-verificada@example.test";
   const enviar = (page, form) => page.locator(form).locator("input[type=submit], button[type=submit]").click();
   const elegirClave = async (page, valor) => {
@@ -256,7 +290,7 @@ try {
     await expect.poll(async () => (await page.request.get(usuarioLocal)).status()).toBe(200);
     assert.deepEqual((await (await page.request.get(usuarioLocal)).json()).jugador, jugador);
   });
-  console.log("Correo comprobado en el regreso social, primer ingreso, vinculación, alta y recuperación.");
+  console.log("Correo comprobado en el regreso social, primer ingreso, correo confiado, vinculación, alta y recuperación.");
 } finally {
   await browser.close();
   buzon.kill();
