@@ -11,6 +11,9 @@ export type AvisosDeRed = (al: { leer: () => void; sinRed: () => void }) => () =
 
 // WebSocket.OPEN, sin depender de que el entorno exponga la constante.
 const abierto = 1;
+/** El servidor cierra con este código la conexión que supera el tope de mesas abiertas (#520). */
+export const cierrePorTope = 4429;
+const esperaPorTope = 30_000;
 
 /** `cliente` y `avisos` tienen que ser estables: un cambio reabre la conexión. */
 export function useMesa(cliente: Cliente, id: string, recienCreada = false, avisos?: AvisosDeRed) {
@@ -22,6 +25,8 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
   // Una notificación recibida durante una lectura sólo solicita la próxima versión; no interrumpe la mesa.
   const [enCorte, setEnCorte] = useState(false);
   const [error, setError] = useState<ErrorMesa | null>(null);
+  // El motivo del servidor cuando rechaza la conexión en vivo por el tope de conexiones.
+  const [tope, setTope] = useState<string | null>(null);
   const refrescar = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
@@ -36,6 +41,8 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
     let ultimaApertura: string | undefined;
     let animar = false;
     let generacion = 0;
+    // Tras un cierre por tope, ninguna lectura reabre la conexión antes de tiempo.
+    let reconectarDesde = 0;
 
     function leer(): Promise<void> {
       faltaLeer = true;
@@ -86,7 +93,7 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
           setConectada(
             Boolean(canal && canal === socket && canal.readyState === abierto && !faltaLeer),
           );
-          if (!socket) conectar();
+          if (!socket && Date.now() >= reconectarDesde) conectar();
         }
       } catch (e) {
         if (cancel.signal.aborted) return;
@@ -115,6 +122,7 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
       socket = actual;
       actual.onopen = () => {
         demora = 400;
+        setTope(null);
         void leer();
       };
       actual.onmessage = ({ data }) => {
@@ -124,15 +132,20 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
           /* Un aviso desconocido no cambia la vista de la mesa. */
         }
       };
-      actual.onclose = () => {
+      actual.onclose = (evento?: { code?: number; reason?: string }) => {
         if (cancel.signal.aborted) return;
+        const porTope = evento?.code === cierrePorTope;
+        if (porTope) {
+          setTope(evento?.reason || "Tenés demasiadas mesas abiertas a la vez. Cerrá alguna y volvé a intentar.");
+          reconectarDesde = Date.now() + esperaPorTope;
+        }
         socket = undefined;
         recuperando = true;
         setEnCorte(true);
         generacion++;
         setConectada(false);
         clearTimeout(timer);
-        timer = setTimeout(leer, demora);
+        timer = setTimeout(leer, porTope ? esperaPorTope : demora);
         demora = Math.min(5000, demora * 2);
       };
     }
@@ -169,5 +182,5 @@ export function useMesa(cliente: Cliente, id: string, recienCreada = false, avis
     await refrescar.current();
   }, [cliente, ruta]);
 
-  return { ruta, mesa, partida, conectada, enCorte, reconexion, error, refrescar, abandonar, reemplazar };
+  return { ruta, mesa, partida, conectada, enCorte, reconexion, error, tope, refrescar, abandonar, reemplazar };
 }

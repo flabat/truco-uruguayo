@@ -56,7 +56,7 @@ function MesaActiva({ id }: { id: string }) {
   const [eventos] = useState(crearEventos);
   // Se lee una sola vez: la marca de la sala se consume al abrir la mesa.
   const [presencio] = useState(() => presencioElReparto(id));
-  const { ruta, mesa, partida: lectura, conectada, enCorte, reconexion, error, refrescar, abandonar, reemplazar } =
+  const { ruta, mesa, partida: lectura, conectada, enCorte, reconexion, error, tope, refrescar, abandonar, reemplazar } =
     useMesa(cliente, id, presencio, avisosDeApp);
   const epoca = 2 * reconexion + Number(enCorte);
   useEfectos(eventos, cargadas && preferencias.hapticos, mesa?.asientos.length ?? 0,
@@ -115,7 +115,7 @@ function MesaActiva({ id }: { id: string }) {
   const visible = partida.formato === "triples"
     ? mesaDeTercetos(mesa, partida, { voz, presentando, cierrePresentado, cartasEnEspera: cartasDeLaEspera(recordadas.current, partida, mesa.miAsiento) })
     : mesaDeJugador(mesa, partida, { voz, presentando, cierrePresentado });
-  const indicacion = versionDesconocida ? "Actualizá la aplicación para jugar con esta versión de señas." : aviso;
+  const indicacion = versionDesconocida ? "Actualizá la aplicación para jugar con esta versión de señas." : tope ?? aviso;
   const mesaVisible = {
     ...visible,
     puedeJugarCarta: visible.puedeJugarCarta && !bloqueada,
