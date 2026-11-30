@@ -31,7 +31,7 @@ export function crearGestion(pool: Pool, emisor: string, sujeto: string | undefi
         res.setHeader("Allow", "GET");
         throw new ErrorPeticion(405, "Esta sección es de solo lectura.");
       }
-      if (recurso !== "vivo" && recurso !== "jugadores" && recurso !== "historial") {
+      if (recurso !== "vivo" && recurso !== "jugadores" && recurso !== "historial" && recurso !== "modelos") {
         throw new ErrorPeticion(404, "Sección desconocida.");
       }
       const datos = await leerGestion(pool, recurso, url.searchParams, conexiones());
