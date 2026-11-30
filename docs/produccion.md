@@ -133,6 +133,22 @@ La imagen de identidad incluye el tema de El Truco y un proveedor de Keycloak qu
 
 La imagen web genera `/.well-known/apple-app-site-association` y `/.well-known/assetlinks.json` con `APPLE_TEAM_ID` y `ANDROID_CERT_SHA256`, para que los enlaces de invitación abran la app. Al cargarlas o cambiarlas, reconstruí `web`. Sin ellas los enlaces abren la web y `npm run check:production` avisa. Detalles en el [README de la app](../app/README.md#enlaces-que-abren-la-app).
 
+## Topes por cliente
+
+La API limita los pedidos por cliente y guarda los contadores en memoria. Al reiniciarse, los contadores empiezan de cero. Cada tope admite una ráfaga del tamaño indicado y se recupera de a un pedido hasta completarse en 10 minutos. Al superarlo, la API responde 429 con `Retry-After` y un mensaje en español. La app y la web muestran ese mensaje. Las conexiones en vivo que superan su tope se cierran con el código 4429 y un motivo que la mesa muestra.
+
+| Variable | Predeterminado | Qué limita |
+| --- | --- | --- |
+| `LIMITE_INGRESO_IP` | `200` | Ingresos iniciados (`GET /api/auth/login`) por IP |
+| `LIMITE_MESAS_JUGADOR` | `40` | Mesas creadas por jugador |
+| `LIMITE_MESAS_IP` | `300` | Mesas creadas por IP |
+| `LIMITE_REPORTES_JUGADOR` | `30` | Reportes enviados por jugador |
+| `LIMITE_REPORTES_IP` | `100` | Reportes enviados por IP |
+| `LIMITE_VIVO_JUGADOR` | `12` | Conexiones en vivo simultáneas por jugador |
+| `LIMITE_VIVO_IP` | `200` | Conexiones en vivo simultáneas por IP |
+
+Si una variable queda vacía, rige el valor predeterminado. Con `0`, ese tope queda desactivado. La API toma la IP del cliente de `X-Forwarded-For` solamente cuando el pedido llega desde un proxy confiable. Caddy reemplaza ese encabezado con la dirección que ve, y la API usa la última entrada. `PROXIES_CONFIABLES` acepta una lista de redes CIDR separadas por comas. Si queda vacía, la API confía en loopback y en las redes privadas, porque en producción solo se llega a ella desde la red de Compose. Con `ninguno`, la API ignora el encabezado. Los topes no protegen contra ataques distribuidos.
+
 ## Salón y exhibiciones
 
 La publicación de producción abre el salón a todas las cuentas autenticadas y busca seis mesas públicas entre humanas y exhibiciones. El visor ofrece la voz cuando Discord está configurado. En instalaciones existentes, los valores explícitos del archivo protegido siguen vigentes. Antes de publicar, revisá esos valores y prepará la verificación de la revisión y del conteo real de partidas. [Procedimiento de lanzamiento, capacidad, pausa y recuperación](multijugador/salon-en-vivo/operacion.md)
