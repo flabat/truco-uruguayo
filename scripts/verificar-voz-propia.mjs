@@ -41,7 +41,7 @@ const sim = real ? null : salasSimuladas();
 const salas = sim?.salas ?? crearSalas(config);
 const avisos = [];
 const vozPropia = crearVozPropia(pool, config, salas, mesa => avisos.push(mesa));
-const rutasConVoz = crearRutasMesas(pool, origen, () => {}, undefined, false, vozPropia);
+const rutasConVoz = crearRutasMesas(pool, origen, () => {}, undefined, false, undefined, vozPropia);
 const rutasSinVoz = crearRutasMesas(pool, origen, () => {}, undefined, false);
 
 async function servir(rutas) {

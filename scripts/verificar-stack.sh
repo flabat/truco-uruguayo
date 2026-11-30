@@ -86,6 +86,7 @@ node scripts/verificar-ingreso-dev.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-migracion-salon.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-migracion-nombres.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-mesas.mjs
+"${compose[@]}" exec -T api node --input-type=module < scripts/verificar-limites.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-sesion-app.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-auth-dev-apagado.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-bajas.mjs

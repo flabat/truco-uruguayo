@@ -9,13 +9,13 @@ import { politicaPie } from "@eltruco/motor/bot-pie.ts";
 import { politicaPieParejas } from "@eltruco/motor/modelo-pie.ts";
 import { esMetaDeChico, metaPorModalidad } from "@eltruco/motor/chico.ts";
 import { versionReglasOnline, versionReglasTercetos } from "@eltruco/motor/mesa-online.ts";
-import { FalloDiscord } from "./discord.ts";
 import type { crearVoz } from "./voz-discord.ts";
-import { EsperaVoz, type VozPropia } from "./voz-propia.ts";
+import type { VozPropia } from "./voz-propia.ts";
 import { permiteTercetos, exigirTercetos } from "./funciones.ts";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
 import { ErrorPeticion, leerJson, responderJson } from "./http.ts";
+import { sinLimites, type Limites } from "./limites.ts";
 
 type Modo = "1v1" | "2v2" | "3v3";
 export type FormatoMesa = Format | "triples";
@@ -224,7 +224,7 @@ async function agregarComputadora(db: PoolClient, id: string, jugador: string, a
 }
 
 export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string) => void = () => {}, voz?: ReturnType<typeof crearVoz>,
-  salonHabilitado = false, vozPropia?: VozPropia) {
+  salonHabilitado = false, limites: Limites = sinLimites, vozPropia?: VozPropia) {
   return async function mesas(req: IncomingMessage, res: ServerResponse) {
     try {
       const path = (req.url ?? "").split("?")[0];
@@ -282,6 +282,7 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         responderJson(res, 200, await voz.abrir(vista.id, vista.modo));
         return;
       }
+      if (!invitacion && !mesa) limites.controlar("mesas", req, jugador.id);
       const datos = invitacion ? {} : await leerJson(req);
       const db = await pool.connect();
       let cambio: Cambio;
@@ -303,7 +304,7 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
       responderJson(res, path === "/api/mesas" ? 201 : 200, vista);
     } catch (error) {
       if (!(error instanceof ErrorPeticion)) throw error;
-      if ((error instanceof FalloDiscord || error instanceof EsperaVoz) && error.espera) res.setHeader("Retry-After", String(error.espera));
+      if ("espera" in error && typeof error.espera === "number" && error.espera) res.setHeader("Retry-After", String(error.espera));
       responderJson(res, error.status, { error: error.message });
     }
   };

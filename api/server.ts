@@ -18,6 +18,7 @@ import { crearCuenta, crearInicioBaja, rutaEliminarCuenta } from "./cuenta.ts";
 import { crearCapturaApple, crearServiciosBaja, procesarBajas } from "./bajas.ts";
 import { crearNotificacionesApple, rutaNotificacionesApple } from "./notificaciones-apple.ts";
 import { crearVersion, rutaVersion } from "./version.ts";
+import { configuracionLimites, crearLimites } from "./limites.ts";
 
 import { configDiscord, crearDiscord } from "./discord.ts";
 import { crearVoz } from "./voz-discord.ts";
@@ -34,6 +35,7 @@ const web = new URL(process.env.WEB_ORIGIN!);
 const salonHabilitado = process.env.SALON_HABILITADO === "1";
 const ingresoDePrueba = ingresoDePruebaHabilitado(process.env);
 if (ingresoDePrueba) console.warn("AUTH_DEV=1: cualquiera puede entrar como un jugador de prueba en /api/auth/dev.");
+const limites = crearLimites(configuracionLimites(process.env));
 const auth = crearAuth(pool, {
   web, salonHabilitado,
   callback: new URL(process.env.OIDC_CALLBACK ?? "/api/auth/callback", web),
@@ -43,6 +45,7 @@ const auth = crearAuth(pool, {
   cerrarConexiones: jugador => cerrarJugador(jugador),
   capturarApple: crearCapturaApple(process.env, pool),
   ingresoDePrueba,
+  limites,
 });
 const serviciosBaja = crearServiciosBaja(process.env, pool);
 if (!serviciosBaja) console.warn("Sin KEYCLOAK_API_CLIENT_SECRET: las bajas vencidas no se completan.");
@@ -64,7 +67,7 @@ const server = createServer(async (request, response) => {
       const reporte = rutaReporte.exec(ruta);
       if (ruta === rutaVersion) version(request.method, response);
       else if (ruta.startsWith("/api/gestion/")) await gestion(request, response);
-      else if (reporte) await atenderReporte(pool, web, reporte[1], request, response);
+      else if (reporte) await atenderReporte(pool, web, reporte[1], request, response, limites);
       else if (esRutaPartida(ruta)) await partidas.atender(request, response);
       else if (esRutaMesas(ruta)) await mesas(request, response);
       else if (ruta === "/api/mis-mesas") await misMesas(request, response);
@@ -123,14 +126,14 @@ const notificacionesApple = crearNotificacionesApple(pool, process.env, {
 const salon = crearSalon(pool, salonHabilitado, web, process.env.VOZ_ESPECTADORA_HABILITADA === "1" ? voz : undefined);
 const misMesas = crearMisMesas(pool);
 const detenerLimpieza = voz?.iniciarLimpieza();
-const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado, vozPropia);
+const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado, limites, vozPropia);
 // VOZ_REVISION_MS solo cambia en las pruebas que necesitan aislar los webhooks de la reconciliación.
 const detenerRevisionVoz = vozPropia?.iniciarRevision(Number(process.env.VOZ_REVISION_MS) || undefined);
 const vivo = crearVivo(server, web, {
   autenticar: async req => (await jugadorDeSesion(pool, req))?.id ?? null,
   leerMesa: (mesa, jugador) => leerMesa(pool, mesa, jugador, web),
   ejecutar: partidas.ejecutar,
-});
+}, limites);
 
 const gestion = crearGestion(pool, new URL(process.env.OIDC_ISSUER!).href, process.env.GESTION_SUJETO, vivo.jugadoresConectados, web.origin);
 const detenerExhibiciones = procesarExhibiciones(pool, configuracionExhibiciones(process.env), alCambiar);
