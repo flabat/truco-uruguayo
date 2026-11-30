@@ -42,7 +42,7 @@ function SalaDeEspera({ id, jugador, recienCreada, avisoInicial }: {
 }) {
   usePrecargaDeMesa();
   const { reintentar: recargarSesion } = useSesion();
-  const { ruta, mesa, conectada, error, refrescar } = useMesa(cliente, id, recienCreada, avisosDeApp);
+  const { ruta, mesa, conectada, error, tope, refrescar } = useMesa(cliente, id, recienCreada, avisosDeApp);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState(avisoInicial);
 
@@ -84,7 +84,7 @@ function SalaDeEspera({ id, jugador, recienCreada, avisoInicial }: {
   return (
     <Pantalla titulo={mesa.cancelada ? "Mesa cancelada" : "Esperando jugadores"}>
       <EnlaceTexto alTocar={volverAlSalon}>Volver al salón</EnlaceTexto>
-      {!conectada ? <Aviso>Reconectando con tu mesa…</Aviso> : null}
+      {!conectada ? <Aviso>{tope ?? "Reconectando con tu mesa…"}</Aviso> : null}
       {aviso ? <Aviso>{aviso}</Aviso> : null}
       {mesa.cancelada ? (
         <Parrafo>Se canceló la mesa: quien la creó dejó el juego.</Parrafo>
