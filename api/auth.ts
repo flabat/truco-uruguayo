@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import * as oidc from "openid-client";
 import { cookieDe, esDesafio, esRetornoLocal, hash, nombreSesion, origenValido, sesionDe, verificadorCorresponde } from "./sesion.ts";
 import { leerJson, responderJson } from "./http.ts";
+import { ErrorLimite, sinLimites, type Limites } from "./limites.ts";
 import { crearIngresoDePrueba, rutaIngresoDePrueba } from "./auth-dev.ts";
 import { abrirSesionWeb, diasSiete, emitirCanje, registrarJugador, secreto } from "./ingreso.ts";
 
@@ -61,9 +62,11 @@ interface OpcionesOIDC {
   capturarApple?: ((jugador: string, acceso: string) => Promise<void>) | null;
   /** AUTH_DEV=1: habilita el ingreso de prueba en /api/auth/dev. Nunca en un entorno con jugadores reales. */
   ingresoDePrueba?: boolean;
+  /** Tope de ingresos iniciados por IP (#520). */
+  limites?: Limites;
 }
 
-export function crearAuth(pool: Pool, { web, callback, issuer, backend, local, salonHabilitado = false, cerrarConexiones = () => {}, capturarApple, ingresoDePrueba = false }: OpcionesOIDC) {
+export function crearAuth(pool: Pool, { web, callback, issuer, backend, local, salonHabilitado = false, cerrarConexiones = () => {}, capturarApple, ingresoDePrueba = false, limites = sinLimites }: OpcionesOIDC) {
   const protocol = "/protocol/openid-connect";
   const config = new oidc.Configuration({
     issuer: issuer.href,
@@ -109,6 +112,14 @@ export function crearAuth(pool: Pool, { web, callback, issuer, backend, local, s
         else login.searchParams.set("volver", regreso);
         if (retornoLocal !== null) login.searchParams.set("retorno", retornoLocal);
         res.writeHead(303, { Location: login.href }).end();
+        return;
+      }
+      try {
+        limites.controlar("ingreso", req);
+      } catch (error) {
+        if (!(error instanceof ErrorLimite)) throw error;
+        res.setHeader("Retry-After", String(error.espera));
+        texto(res, 429, error.message);
         return;
       }
       const handle = secreto();
