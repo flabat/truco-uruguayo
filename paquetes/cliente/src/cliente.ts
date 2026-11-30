@@ -15,6 +15,8 @@ export interface Asiento {
   equipo: 0 | 1;
   tipo: "vacio" | "humano" | "computadora";
   nombre: string | null;
+  /** Con voz propia: el asiento está en la voz de la mesa. */
+  enVoz?: boolean;
 }
 export interface EdicionModelo {
   nombre: string;
@@ -36,6 +38,8 @@ export interface Mesa extends VersionesMesa {
   miAsiento: number;
   invitacion: string;
   vozDisponible?: boolean;
+  /** La mesa ofrece la voz propia (LiveKit). */
+  vozPropiaDisponible?: boolean;
   lista: boolean;
   /** Se canceló porque quien la creó dejó el juego. */
   cancelada?: boolean;

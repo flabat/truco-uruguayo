@@ -10,6 +10,7 @@ import { politicaPieParejas } from "@eltruco/motor/modelo-pie.ts";
 import { esMetaDeChico, metaPorModalidad } from "@eltruco/motor/chico.ts";
 import { versionReglasOnline, versionReglasTercetos } from "@eltruco/motor/mesa-online.ts";
 import type { crearVoz } from "./voz-discord.ts";
+import type { VozPropia } from "./voz-propia.ts";
 import { permiteTercetos, exigirTercetos } from "./funciones.ts";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
@@ -55,7 +56,7 @@ export interface VistaMesa {
 
 const capacidad: Record<Modo, number> = { "1v1": 2, "2v2": 4, "3v3": 6 };
 const esId = (id: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
-const rutaMesa = /^\/api\/mesas\/([^/]+)(\/computadoras|\/voz)?$/;
+const rutaMesa = /^\/api\/mesas\/([^/]+)(\/computadoras|\/voz-propia|\/voz)?$/;
 const rutaInvitacion = /^\/api\/invitaciones\/([^/]+)(\/unirse)?$/;
 
 export function esRutaMesas(pathname: string) {
@@ -222,7 +223,8 @@ async function agregarComputadora(db: PoolClient, id: string, jugador: string, a
   return { id, cambiado: true };
 }
 
-export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string) => void = () => {}, voz?: ReturnType<typeof crearVoz>, salonHabilitado = false, limites: Limites = sinLimites) {
+export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string) => void = () => {}, voz?: ReturnType<typeof crearVoz>,
+  salonHabilitado = false, limites: Limites = sinLimites, vozPropia?: VozPropia) {
   return async function mesas(req: IncomingMessage, res: ServerResponse) {
     try {
       const path = (req.url ?? "").split("?")[0];
@@ -253,11 +255,26 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         const vista = await leerMesa(pool, mesa[1], jugador.id, web);
         if (!vista) await exigirSinSalida(pool, mesa[1], jugador.id);
         if (!vista) throw new ErrorPeticion(404, "No se encontró tu mesa.");
-        responderJson(res, 200, { ...vista, vozDisponible: Boolean(voz) });
+        const presentes = vozPropia?.enVoz(vista.id);
+        responderJson(res, 200, {
+          ...vista, vozDisponible: Boolean(voz),
+          // La voz propia: toda la mesa ve qué asientos están en la voz, aunque no haya entrado.
+          ...(presentes && {
+            vozPropiaDisponible: true,
+            asientos: vista.asientos.map(asiento => ({ ...asiento, enVoz: presentes.has(asiento.asiento) })),
+          }),
+        });
         return;
       }
       if (req.method !== "POST" || (mesa && !mesa[2])) throw new ErrorPeticion(405, "Método no permitido.");
       if (!origenValido(req, web)) throw new ErrorPeticion(403, "El origen no corresponde al juego.");
+      if (mesa?.[2] === "/voz-propia") {
+        const vista = await leerMesa(pool, mesa[1], jugador.id, web);
+        if (!vista) throw new ErrorPeticion(404, "No se encontró tu mesa.");
+        if (!vozPropia) throw new ErrorPeticion(503, "La voz de la mesa está desactivada.");
+        responderJson(res, 200, await vozPropia.token(vista, jugador.id));
+        return;
+      }
       if (mesa?.[2] === "/voz") {
         const vista = await leerMesa(pool, mesa[1], jugador.id, web);
         if (!vista) throw new ErrorPeticion(404, "No se encontró tu mesa.");
