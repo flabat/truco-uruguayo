@@ -12,6 +12,38 @@ bash scripts/verificar-produccion.sh
 
 Se puede elegir un contexto Docker de dos CPU y 4 GiB con `DOCKER_CONTEXT`. El ensayo crea su propio proyecto con puertos aleatorios en loopback, cuentas descartables y un servidor REST de copias en una red aislada. Comprueba la redirección HTTP, el certificado local de Caddy, el ingreso por contraseña, la cookie segura y las jugadas por HTTPS con avisos WSS. La tarea programada guarda la copia. El ensayo reemplaza los volúmenes del proyecto, vuelve a ingresar con la cuenta recuperada, compara la vista completa de la partida y juega otro turno. La CA local se instala sólo en el cliente y la API del ensayo.
 
+## Capacidad
+
+**Cifra admitida: 200 mesas simultáneas**, cada una con un jugador, computadoras en los demás asientos y un espectador, en dos CPU y 4 GiB. Alrededor de 300 la espera de la computadora empieza a notarse y con 400 el servidor ya no da abasto. Se midió el 29 de noviembre de 2026 (#526) con los modelos activos del VPS (duelo `5ddfce0cc19f`, parejas al pie `3844512649a4`), en una VM arm64.
+
+| Mesas con jugador, 10 min | Memoria máxima: API / PostgreSQL / Keycloak / Caddy | VM libre (mín.) | CPU media de PostgreSQL | Jugada p95 | Espera de la computadora p95 / p99 | Jugadas por mesa y minuto | Veredicto |
+|---|---|---|---|---|---|---|---|
+| 200 | 258 / 224 / 516 / 77 MiB | 2222 MiB | 58 % | 29 ms | 0,4 / 1,9 s | 13,9 | aguanta |
+| 300 | 255 / 249 / 512 / 104 MiB | 2118 MiB | 89 % | 89 ms | 2,4 / 5,9 s | 12,9 | límite |
+| 400 | 272 / 289 / 535 / 139 MiB | 2101 MiB | 91 % | 164 ms | 4,8 / 17 s | 8,1 | no aguanta |
+
+En las tres corridas no hubo errores, desconexiones, reinicios ni respaldo de la inferencia. La inferencia guardada en `juego.inferencias` tuvo p95 de 1,1 a 1,7 ms en duelo y de 0,4 a 0,5 ms en parejas al pie. La memoria no limita: la VM conservó más de 2 GiB libres, y la API, con 400 conexiones WebSocket y 400 espectadores, no pasó de 272 MiB.
+
+Cómo leerla:
+
+- Cada mesa es un duelo o una pareja al pie, como las crea la app. El jugador simulado mira la mesa por WebSocket, relee su vista en cada aviso, da una frase por vuelta al compañero que se la ofrece y juega una acción legal al azar después de pensar entre 1,5 y 4 s. El espectador consulta el tablero del salón cada dos segundos, como el visor. El azar acepta la falta envido a menudo: los chicos duran poco y la corrida también ejercita las altas (833 mesas en diez minutos con 200).
+- La *jugada* va del envío por WebSocket a la confirmación. La *espera de la computadora* va de esa confirmación hasta que vuelve a tocarle al jugador e incluye los turnos de las computadoras. Las latencias son del régimen estable, desde un minuto después de la rampa.
+- Lo que satura es el camino de los turnos de computadora: un solo trabajador por proceso los atiende de a una mesa por vez, con varias consultas a PostgreSQL por turno. Con 600 mesas llegó a haber 343 turnos listos en cola a la vez. PostgreSQL es el servicio con más CPU; la API usa menos de media CPU. Sin pausas, 200 ensayos entre computadoras (`computadoras`, sin espectadores porque un ensayo no puede ser público) resolvieron 212 decisiones por segundo con la API al 21 % de CPU de media.
+- Keycloak arranca sin `--optimized` y reconstruye Quarkus en cada contenedor nuevo: con dos CPU tardó más de cinco minutos en quedar sano, más que el plazo de su healthcheck. Al recrear `identidad` en el VPS, esperá ese tiempo.
+
+Para repetir la medición, levantá una VM dedicada con los recursos del VPS y apuntá el script a ella. No lo corras contra el VPS ni contra eltru.co.
+
+```sh
+colima start --profile capacidad --runtime docker --cpu 2 --memory 4 --disk 30
+docker context use colima-truco   # colima start cambia el contexto global
+DOCKER_CONTEXT=colima-capacidad CARGA_MODELOS="duel=duelo.json pairs-pie=pie.json" \
+  bash scripts/medir-capacidad.sh 200 10 humanos
+```
+
+El script levanta `compose.production.yaml` en el proyecto descartable `truco-capacidad`, sin el servicio de copias. Desactiva los [topes por cliente](#topes-por-cliente) con `0`, porque toda la carga sale de una sola IP y cada jugador simulado crea varias mesas. Las cifras de arriba se midieron antes de que existieran esos topes, que no cambian el costo de una mesa. Registra y activa los artefactos de `CARGA_MODELOS` con `policyctl.ts`, como en el VPS: consultá `juego.activaciones` del VPS para elegir los mismos. Sin ellos juega V1. Crea cuentas y sesiones de carga directamente en la base y corre `scripts/carga-mesas.mjs` en la Mac, fuera de la VM, por HTTPS y WSS a través de Caddy. El tercer argumento `computadoras` mide en cambio ensayos entre computadoras sin pausas, que nadie puede mirar. Ajustá los espectadores por mesa con `CARGA_ESPECTADORES` y el tiempo que piensa el jugador con `CARGA_PENSAR`. Al terminar escribe en una carpeta temporal las muestras de `docker stats`, la memoria de la VM, las inferencias y `resumen.md`, y borra el proyecto salvo con `CARGA_MANTENER=1`.
+
+`scripts/resumir-capacidad.mjs` considera que la carga aguanta si ningún contenedor se reinicia, la VM conserva al menos 10 % de memoria libre, los errores no pasan de 0,1 % de las operaciones, la jugada y el espectador tienen p95 de hasta 1 s, la espera de la computadora hasta 2 s y el respaldo de la inferencia no supera 1 %. Las latencias se juzgan en régimen estable, desde un minuto después de la rampa de altas. El resumen también da las jugadas por mesa y minuto: si bajan al sumar mesas, el servidor ya no da abasto aunque las latencias pasen. Los rechazos de las elecciones del jugador simulado, como una frase que llega tarde, se informan aparte y no cuentan como errores.
+
 ## Primera instalación
 
 1. En OVHcloud elegí **Distribution only → Ubuntu → 26.04 LTS**. Instalá Docker Engine y el complemento Compose desde el [repositorio oficial de Docker para Ubuntu](https://docs.docker.com/engine/install/ubuntu/). En el VPS, prepará un checkout de la versión que vas a publicar. Apuntá el registro A del dominio a su IPv4. Si publicás un AAAA, comprobá también la ruta IPv6. Abrí TCP 80 y 443, y reservá SSH para la administración. Caddy obtiene y renueva el certificado automáticamente. La API, PostgreSQL, Keycloak y el servicio de copias quedan en la red de Docker. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
@@ -158,11 +190,12 @@ La publicación de producción abre el salón a todas las cuentas autenticadas y
 La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto_create: false`). No consulta servicios externos: la IP del VPS es fija y el STUN que reciben los jugadores es el TURN del propio servidor. El servicio solo arranca con el perfil `voz`, así que una publicación de `main` sin esta configuración no lo levanta. [Diseño](superpowers/specs/2026-11-29-voz-propia-design.md)
 
 1. En el cortafuegos de OVHcloud, abrí TCP 7881, UDP 7882 y UDP 3478, además de TCP 80 y 443. La señalización entra por Caddy en `https://<dominio>/voz/rtc`. La API de administración de LiveKit no se publica.
-2. En `.env`, completá:
+2. En el VPS con [publicación automática](#publicación-automática-desde-main), completá `/etc/truco-oriental/production.env`. En una instalación manual, usá el `.env` del checkout:
    - `VOZ_NODE_IP` con la IPv4 pública del VPS;
    - `LIVEKIT_API_KEY` con un nombre corto, por ejemplo `truco-voz`;
    - `LIVEKIT_API_SECRET` con `openssl rand -hex 32`;
-   - `COMPOSE_PROFILES=voz`.
+   - `COMPOSE_PROFILES=voz`;
+   - `VOZ_PROPIA_HABILITADA=0`, hasta encenderla en el paso 6.
 
    Guardá la clave con los demás secretos, fuera del VPS.
 3. LiveKit recomienda un búfer de recepción UDP de 5 MB. Para fijarlo de forma persistente:
@@ -171,7 +204,7 @@ La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto
    echo 'net.core.rmem_max=5000000' | sudo tee /etc/sysctl.d/90-livekit.conf && sudo sysctl --system
    ```
 
-4. Levantá el servicio con `dc up -d --wait` y revisá `dc logs voz`. Tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
+4. Con la publicación automática, la próxima publicación de `main` levanta `voz`, también con las copias pausadas. Cambiar el archivo no dispara una publicación. En una instalación manual, ejecutá `dc up -d --wait`. Revisá `sudo docker logs truco-produccion-voz-1`: tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
 5. Desde afuera, `curl -s -o /dev/null -w '%{http_code}\n' https://<dominio>/voz/rtc/validate` responde un 401 de LiveKit, no un 502 de Caddy.
 6. La mesa ofrece la voz propia recién con `VOZ_PROPIA_HABILITADA=1` y la API recreada. Para apagarla, volvé a `0` y recreá la API: la mesa deja de ofrecerla, pero las llamadas en curso siguen hasta que la gente sale. Para cortarlas en el momento, ejecutá también `dc stop voz`. Para retirar el servidor, sacá `voz` de `COMPOSE_PROFILES` y ejecutá `dc up -d --remove-orphans`.
 
