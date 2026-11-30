@@ -34,6 +34,12 @@ fi
 
 export SITE_HOST=mesa.internal HTTP_BIND=127.0.0.1: HTTPS_BIND=127.0.0.1:
 export RESTIC_REPOSITORY=rest:http://almacen.invalid:8000/mesa
+# Todos los clientes de carga salen de una sola IP y cada jugador simulado crea varias mesas: con los topes por
+# cliente de producción, 200 conexiones en vivo por IP cortarían la medición. Se desactivan con 0 sólo en este stack.
+for variable in LIMITE_INGRESO_IP LIMITE_MESAS_JUGADOR LIMITE_MESAS_IP LIMITE_REPORTES_JUGADOR LIMITE_REPORTES_IP \
+  LIMITE_VIVO_JUGADOR LIMITE_VIVO_IP; do
+  export "$variable=0"
+done
 unset DISCORD_GUILD_ID DISCORD_CATEGORY_ID DISCORD_BOT_TOKEN DISCORD_BOT_TOKEN_FILE
 for variable in POSTGRES_PASSWORD GAME_DB_PASSWORD ID_DB_PASSWORD KC_ADMIN_PASSWORD RESTIC_PASSWORD KEYCLOAK_API_CLIENT_SECRET; do
   printf -v "$variable" '%s' "$(openssl rand -hex 24)"
