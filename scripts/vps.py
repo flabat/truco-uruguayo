@@ -248,8 +248,10 @@ done
   esperar web
 elif [ -n "$paused" ]; then
   dc rm --stop --force backup
-  dc up -d --no-build db identidad api web
-  esperar db identidad api web
+  # Lo que habilitan los perfiles de la configuración (voz, por ejemplo), salvo backup.
+  servicios=$(dc config --services | grep -vx backup)
+  dc up -d --no-build $servicios
+  esperar $servicios
 else
   # Copia antes de una posible migración, si ya hay base.
   if docker volume ls -q --filter label=com.docker.compose.project={q(r.project)} --filter label=com.docker.compose.volume=postgres | grep -q .; then

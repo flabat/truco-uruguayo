@@ -158,11 +158,12 @@ La publicación de producción abre el salón a todas las cuentas autenticadas y
 La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto_create: false`). No consulta servicios externos: la IP del VPS es fija y el STUN que reciben los jugadores es el TURN del propio servidor. El servicio solo arranca con el perfil `voz`, así que una publicación de `main` sin esta configuración no lo levanta. [Diseño](superpowers/specs/2026-11-29-voz-propia-design.md)
 
 1. En el cortafuegos de OVHcloud, abrí TCP 7881, UDP 7882 y UDP 3478, además de TCP 80 y 443. La señalización entra por Caddy en `https://<dominio>/voz/rtc`. La API de administración de LiveKit no se publica.
-2. En `.env`, completá:
+2. En el VPS con [publicación automática](#publicación-automática-desde-main), completá `/etc/truco-oriental/production.env`. En una instalación manual, usá el `.env` del checkout:
    - `VOZ_NODE_IP` con la IPv4 pública del VPS;
    - `LIVEKIT_API_KEY` con un nombre corto, por ejemplo `truco-voz`;
    - `LIVEKIT_API_SECRET` con `openssl rand -hex 32`;
-   - `COMPOSE_PROFILES=voz`.
+   - `COMPOSE_PROFILES=voz`;
+   - `VOZ_PROPIA_HABILITADA=0`, hasta encenderla en el paso 6.
 
    Guardá la clave con los demás secretos, fuera del VPS.
 3. LiveKit recomienda un búfer de recepción UDP de 5 MB. Para fijarlo de forma persistente:
@@ -171,7 +172,7 @@ La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto
    echo 'net.core.rmem_max=5000000' | sudo tee /etc/sysctl.d/90-livekit.conf && sudo sysctl --system
    ```
 
-4. Levantá el servicio con `dc up -d --wait` y revisá `dc logs voz`. Tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
+4. Con la publicación automática, la próxima publicación de `main` levanta `voz`, también con las copias pausadas. Cambiar el archivo no dispara una publicación. En una instalación manual, ejecutá `dc up -d --wait`. Revisá `sudo docker logs truco-produccion-voz-1`: tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
 5. Desde afuera, `curl -s -o /dev/null -w '%{http_code}\n' https://<dominio>/voz/rtc/validate` responde un 401 de LiveKit, no un 502 de Caddy.
 6. La mesa ofrece la voz propia recién con `VOZ_PROPIA_HABILITADA=1` y la API recreada. Para apagarla, volvé a `0` y recreá la API: la mesa deja de ofrecerla, pero las llamadas en curso siguen hasta que la gente sale. Para cortarlas en el momento, ejecutá también `dc stop voz`. Para retirar el servidor, sacá `voz` de `COMPOSE_PROFILES` y ejecutá `dc up -d --remove-orphans`.
 

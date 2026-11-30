@@ -210,7 +210,9 @@ def stage(tag, sha):
     # Otra etiqueta sobre el mismo commit también se reconstruye: la API graba su etiqueta.
     if (ROOT / "staged").resolve() != directory or read_state(PREPARED) != f"{tag} {sha}":
         compose(sha, "build", build_only=True, tag=tag)
-        compose(sha, "pull", "--ignore-buildable", "db", "identidad", build_only=True)
+        # Sin lista, Compose baja las imágenes ajenas de los servicios habilitados: PostgreSQL y,
+        # con COMPOSE_PROFILES=voz, LiveKit. Así una descarga lenta no demora el cambio de versión.
+        compose(sha, "pull", "--ignore-buildable", build_only=True)
         point("staged", directory)
         write_state(PREPARED, f"{tag} {sha}")
     return True
@@ -225,6 +227,12 @@ def configured(sha, without_backup=False):
             return False
         raise RuntimeError("Configuración de producción inválida; revisar con compose config --quiet") from None
     return True
+
+
+def services_without_backup(sha):
+    # Lo que levantaría `up` con los perfiles de production.env (voz con COMPOSE_PROFILES=voz), salvo backup.
+    listed = compose(sha, "config", "--services", without_backup=True, capture_output=True).stdout.split()
+    return tuple(sorted(service for service in listed if service != "backup"))
 
 
 def prepare_data(sha):
@@ -303,7 +311,7 @@ def deploy():
     if paused:
         print("Publicando con copias pausadas por el operador", flush=True)
         compose(sha, "rm", "--stop", "--force", "backup", without_backup=True)
-        services = ("db", "identidad", "api", "web")
+        services = services_without_backup(sha)
     compose(sha, "up", "-d", "--no-build", "--wait", "--wait-timeout", "600", *services, without_backup=paused)
     # Caddy no tiene healthcheck en Compose: verificar el ingreso público con TLS.
     compose(sha, "exec", "-T", "api", "node", "--input-type=module", "-e",
