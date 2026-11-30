@@ -5,7 +5,7 @@ source scripts/trabajo-entorno.sh # Puertos de la ranura (#378).
 
 # Un proyecto exclusivo mantiene las pruebas y sus volúmenes fuera de la mesa local.
 project="truco-check-$(date +%s)-$$"
-compose=(docker compose --project-name "$project")
+compose=(docker compose --project-name "$project" --profile voz)
 # Cada puesto de la cola de pilas (scripts/cola-pila.py) usa puertos propios.
 desplazamiento=$((10 * ${TRUCO_COLA_PUESTO:-0}))
 export TRUCO_BIND=127.0.0.1 TRUCO_HOST=${TEST_TRUCO_HOST:-localhost} WEB_PORT=${TEST_WEB_PORT:-$((18081 + desplazamiento))} API_PORT=0
@@ -13,6 +13,9 @@ export SALON_HABILITADO=1 EXHIBICIONES_HABILITADAS=0 SENAS_PIE_PAREJAS=1 SENAS_P
 export PLAZO_ESPERA_MS=1500 # El reemplazo por desconexión se prueba sin esperar un minuto.
 export GESTION_SUJETO=2e98a700-1205-4e9b-8161-000000000001 # Ana, en el realm descartable.
 export OIDC_PORT="${TEST_OIDC_PORT:-$((18080 + desplazamiento))}"
+# La voz propia (LiveKit, perfil voz) corre con la pila. Cada puesto usa sus puertos: los UDP no se comparten.
+export VOZ_PROPIA_HABILITADA=1 VOZ_PORT=$((18082 + desplazamiento)) VOZ_TCP_PORT=$((18083 + desplazamiento)) \
+  VOZ_UDP_PORT=$((18084 + desplazamiento)) VOZ_TURN_PORT=$((18085 + desplazamiento))
 export KC_BOOTSTRAP_ADMIN_USERNAME=operador-prueba KC_BOOTSTRAP_ADMIN_PASSWORD=clave-descartable
 export KEYCLOAK_API_CLIENT_SECRET=secreto-descartable-del-cliente-de-servicio-api APPLE_TOKENS_KEY="$(openssl rand -base64 32)"
 unset KEYCLOAK_ADMIN_TOKEN
@@ -79,6 +82,12 @@ node scripts/verificar-ingreso-app.mjs "http://$TRUCO_HOST:$WEB_PORT"
 node scripts/verificar-app-navegador.mjs "http://$TRUCO_HOST:$WEB_PORT"
 node scripts/verificar-app-salon.mjs "http://$TRUCO_HOST:$WEB_PORT"
 node scripts/verificar-app-mesa.mjs "http://$TRUCO_HOST:$WEB_PORT"
+# macOS no le da a Chromium sin ventana el micrófono falso: la voz en el navegador se prueba en Linux.
+if [[ $(uname -s) == Linux ]]; then
+  node scripts/verificar-app-voz.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
+else
+  echo "Sin la prueba de la voz en el navegador: en macOS, Chromium sin ventana no obtiene el micrófono falso."
+fi
 node scripts/verificar-baja-ingreso.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
 node scripts/verificar-ingreso-dev.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-credenciales.mjs
