@@ -129,7 +129,8 @@ class RemoteTest(unittest.TestCase):
         self.assertIn(f"printf '%s %s\\n' {self.main} \"$release\" > /var/lib/truco-deploy/manual.next", text)
         self.assertIn("for service in ; do", text)
         self.assertIn("dc run --rm --no-deps -T backup guardar", text)
-        self.assertIn("dc up -d --no-build db identidad api web\n  esperar db identidad api web", text)
+        self.assertIn("servicios=$(dc config --services | grep -vx backup)\n"
+                      "  dc up -d --no-build $servicios\n  esperar $servicios", text)
         self.assertIn("dc up -d --no-build\n  esperar $(dc config --services)", text)
 
     def test_web_only_retags_other_services(self):

@@ -34,6 +34,7 @@ class DeployTest(unittest.TestCase):
         self.config = self.mock(d, "configured", return_value=True)
         self.backup = self.mock(d, "prepare_data")
         self.compose = self.mock(d, "compose")
+        self.services = self.mock(d, "services_without_backup", return_value=("api", "db", "identidad", "web"))
         self.mock(d, "cleanup")
 
     def mock(self, target, name, **kwargs):
@@ -78,7 +79,7 @@ class DeployTest(unittest.TestCase):
             self.backup.assert_not_called()
             self.compose.assert_any_call(sha, "rm", "--stop", "--force", "backup", without_backup=True)
             self.compose.assert_any_call(sha, "up", "-d", "--no-build", "--wait", "--wait-timeout",
-                                         "600", "db", "identidad", "api", "web", without_backup=True)
+                                         "600", "api", "db", "identidad", "web", without_backup=True)
             self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / sha)
         self.compose.reset_mock()
         d.deploy()
@@ -93,6 +94,15 @@ class DeployTest(unittest.TestCase):
         self.compose.assert_any_call(self.sha, "up", "-d", "--no-build", "--wait", "--wait-timeout",
                                      "600", without_backup=False)
         self.assertFalse((d.STATE / "copias-pausadas").exists())
+
+    def test_paused_backups_still_start_voice_profile(self):
+        d.CONFIG.with_name("copias-pausadas").touch()
+        self.services.return_value = ("api", "db", "identidad", "voz", "web")
+        d.deploy()
+        self.services.assert_called_once_with(self.sha)
+        self.compose.assert_any_call(self.sha, "up", "-d", "--no-build", "--wait", "--wait-timeout",
+                                     "600", "api", "db", "identidad", "voz", "web", without_backup=True)
+        self.assertEqual((d.ROOT / "current").resolve(), d.RELEASES / self.sha)
 
     def test_manual_release_holds_until_main_moves(self):
         d.point("current", d.RELEASES / self.old)
@@ -226,6 +236,16 @@ class ChecksTest(unittest.TestCase):
                         self.assertEqual(d.verified("a" * 40), skipped)
                         self.assertEqual(api.called, not skipped)
 
+    def test_services_without_backup_follow_compose_profiles(self):
+        # Compose lista los servicios en cualquier orden y sólo incluye voz con su perfil activo.
+        for listed, expected in [("db api identidad backup web\n", ("api", "db", "identidad", "web")),
+                                 ("db identidad voz web api backup\n", ("api", "db", "identidad", "voz", "web"))]:
+            with self.subTest(listed=listed), patch.object(d, "compose") as compose:
+                compose.return_value = subprocess.CompletedProcess([], 0, listed)
+                self.assertEqual(d.services_without_backup("a" * 40), expected)
+                compose.assert_called_once_with("a" * 40, "config", "--services", without_backup=True,
+                                                capture_output=True)
+
     def test_data_checks_for_new_and_existing_volumes(self):
         for volume, contents in [("", ""), ("truco-produccion_postgres", ""), ("truco-produccion_postgres", "/datos/PG_VERSION")]:
             with self.subTest(volume=volume, contents=contents), patch.object(d, "compose") as compose, patch.object(d, "run") as run:
@@ -253,7 +273,7 @@ class ChecksTest(unittest.TestCase):
                 self.assertEqual((root/"staged"/"version").read_text(), "prueba")
                 self.assertEqual((root/"staged").resolve(), releases/sha)
                 self.assertEqual([call.args for call in compose.call_args_list],
-                                 [(sha, "build"), (sha, "pull", "--ignore-buildable", "db", "identidad")])
+                                 [(sha, "build"), (sha, "pull", "--ignore-buildable")])
                 compose.reset_mock()
                 self.assertTrue(d.stage(sha))
                 compose.assert_not_called()
