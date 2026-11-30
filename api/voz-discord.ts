@@ -2,10 +2,10 @@ import type { Pool, PoolClient } from "pg";
 import { FalloDiscord, type Discord } from "./discord.ts";
 import { ErrorPeticion } from "./http.ts";
 import { disponibleParaVoz } from "./publicacion-mesa.ts";
+import { finDeSobremesa } from "./sobremesa.ts";
 
 type Vinculo = { mesa: string; servidor: string; categoria: string; intento: string; canal: string | null; retirando: boolean; regreso_publicado: boolean; intento_regreso: Date | null };
-const fin = `(SELECT (evento->>'fecha')::timestamptz + interval '30 minutes'
-  FROM juego.eventos_chico WHERE mesa=$1 AND evento->>'tipo'='cierre')`;
+const fin = finDeSobremesa;
 
 export function crearVoz(pool: Pool, discord: Discord, web: URL) {
   const { servidor, categoria } = discord;
