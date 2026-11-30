@@ -136,3 +136,8 @@ test("el volumen de la mesa sigue la voz: mitad si otro habla, nada donde hay ec
   assert.equal(volumenDeMesa(reducirVoz(conectada, { tipo: "hablando", asientos: [0] }), 0, false), 1);
   assert.equal(volumenDeMesa(reducirVoz(conectada, { tipo: "hablando", asientos: [0, 2] }), 0, false), 0.5);
 });
+
+test("quién silenció su micrófono ya cuenta mientras la voz conecta", () => {
+  const conectando = reducirVoz(vozApagada, { tipo: "entrar" });
+  assert.deepEqual(reducirVoz(conectando, { tipo: "se-silenciaron", asientos: [2] }).seSilenciaron, [2]);
+});

@@ -12,6 +12,6 @@ export interface SalaVoz {
 /** Si esta plataforma ya puede entrar a la voz propia. */
 export const vozPropiaEnEstaPlataforma = false;
 
-export function conectarSala(_url: string, _token: string, _avisar: (ev: EventoVoz) => void): Promise<SalaVoz> {
+export function conectarSala(_url: string, _token: string, _avisar: (ev: EventoVoz) => void, _senal?: AbortSignal): Promise<SalaVoz> {
   return Promise.reject(new Error("La voz propia todavía no está en la app."));
 }

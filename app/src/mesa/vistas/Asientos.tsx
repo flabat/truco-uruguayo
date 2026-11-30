@@ -50,7 +50,7 @@ function Contenido({ asiento, forma, propio, papel }: {
           <Text style={estilos.inicial}>{asiento.inicial}</Text>
         </View>
         <View style={estilos.fila}>
-          <Text style={[estilos.nombreChico, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>{asiento.nombre}</Text>
+          <Text style={[estilos.nombreChico, estilos.encoger, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>{asiento.nombre}</Text>
           <MarcaDeVoz asiento={asiento} chica />
         </View>
       </>
@@ -59,7 +59,7 @@ function Contenido({ asiento, forma, propio, papel }: {
   return (
     <View style={[estilos.placa, asiento.turno && estilos.placaDeTurno, asiento.hablando && estilos.placaHablando]}>
       <View style={estilos.fila}>
-        <Text style={[estilos.nombre, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>
+        <Text style={[estilos.nombre, estilos.encoger, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>
           {propio ? asiento.nombre + " · Vos" : asiento.nombre}
         </Text>
         <MarcaDeVoz asiento={asiento} />

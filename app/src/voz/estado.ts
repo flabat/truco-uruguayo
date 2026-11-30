@@ -70,7 +70,7 @@ export function reducirVoz(e: EstadoVoz, ev: EventoVoz): EstadoVoz {
     case "hablando":
       return e.fase === "conectada" ? { ...e, hablando: ordenados(ev.asientos) } : e;
     case "se-silenciaron":
-      return e.fase === "conectada" || e.fase === "reconectando" ? { ...e, seSilenciaron: ordenados(ev.asientos) } : e;
+      return enLaVoz(e.fase) ? { ...e, seSilenciaron: ordenados(ev.asientos) } : e;
   }
 }
 
@@ -93,4 +93,10 @@ export function volumenDeMesa(e: EstadoVoz, miAsiento: number | null, silenciaEn
   if (!enLaVoz(e.fase)) return 1;
   if (silenciaEnVoz) return 0;
   return e.hablando.some(a => a !== miAsiento) ? 0.5 : 1;
+}
+
+/** Un rechazo de la mesa (403, 404, 409 por abandono o reemplazo, 410) o una lectura sin asiento. La sesión vencida (401) se renueva sola. */
+export function pierdeElAsiento(mesa: { miAsiento?: number | null; cancelada?: boolean } | undefined, error: { status: number } | null): boolean {
+  if (error && [403, 404, 409, 410].includes(error.status)) return true;
+  return mesa !== undefined && (mesa.miAsiento == null || mesa.cancelada === true);
 }

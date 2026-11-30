@@ -147,7 +147,31 @@ async function probarMesaConVoz() {
   await expect(diego.getByTestId("voz-asiento-" + asientoEva)).toHaveText("🔇", espera);
   await eva.getByTestId("boton-microfono").click();
   await expect(diego.getByTestId("voz-asiento-" + asientoEva)).toHaveText("🎙", espera);
+  // Quien habla con el micrófono abierto no figura silenciado para el otro.
+  await expect(eva.getByTestId("voz-asiento-" + asientoDiego)).toHaveText("🎙", espera);
   ok("silenciar el micrófono propio se ve en la mesa");
+
+  // Eva entra a la voz desde otro dispositivo: la primera conexión sale con su aviso y no reintenta.
+  const otra = await pagina();
+  await otra.goto("/jugar/");
+  await ingresar(otra, "eva");
+  await otra.goto(`/jugar/mesa?id=${id}`);
+  await expect(otra.getByTestId("mesa")).toBeVisible(espera);
+  await abrirVoz(otra);
+  await boton(otra, "Hablar con la mesa").click();
+  await conectada(otra);
+  await expect(eva.getByText("Entraste a la voz desde otro dispositivo.").first()).toBeVisible(espera);
+  await expect(eva.getByTestId("boton-microfono")).toHaveCount(0);
+  await expect.poll(() => audiosVivos(eva), espera).toBe(0);
+  await eva.waitForTimeout(3_000);
+  await expect(eva.getByTestId("boton-microfono")).toHaveCount(0);
+  await expect.poll(() => audiosVivos(otra), espera).toBe(1);
+  await boton(otra, "Salir de la voz").click();
+  await otra.context().close();
+  await boton(eva, "Hablar con la mesa").click();
+  await conectada(eva);
+  await expect.poll(() => audiosVivos(eva), espera).toBe(1);
+  ok("entrar desde otro dispositivo saca a la primera conexión sin reintento");
 
   // Diego cede su asiento: la voz lo saca y su micrófono desaparece de la mesa de Eva.
   const estado = await diego.evaluate(async ruta => (await fetch(ruta + "/abandonar", {
@@ -166,21 +190,25 @@ async function probarMesaConVoz() {
   return eva;
 }
 
-/** Juega en la mesa de Eva hasta que una carta propia queda en la mano jugada. */
+/**
+ * Juega en la mesa de Eva hasta que una carta propia queda en la mano jugada. Mientras se presenta la jugada de la
+ * computadora la app rechaza el toque aunque la API ya la ofrezca: se reintenta hasta que la versión cambia.
+ */
 async function jugarUnaCarta(p, id) {
-  for (let intento = 0; intento < 60; intento++) {
+  const propias = vista => vista.acciones.filter(a => a.tipo === "carta" && a.asiento === vista.asiento).length;
+  const inicial = propias((await api(p, `/api/mesas/${id}/partida`)).vista);
+  for (let intento = 0; intento < 120; intento++) {
     const { version, vista } = await api(p, `/api/mesas/${id}/partida`);
-    const propias = vista.acciones.filter(a => a.tipo === "carta" && a.asiento === vista.asiento).length;
+    if (propias(vista) > inicial) return;
     const respuesta = ["no-quiero", "paso-flor", "flor"].find(t => vista.legales.includes(t));
-    if (vista.legales.includes("carta")) await cartasEnMano(p).first().click({ timeout: 3_000 }).catch(() => {});
-    else if (respuesta) await boton(p, canto[respuesta]).click({ timeout: 3_000 }).catch(() => {});
-    else {
+    const control = vista.legales.includes("carta") ? cartasEnMano(p).first() : respuesta ? boton(p, canto[respuesta]) : null;
+    if (!control) {
       await p.waitForTimeout(500);
       continue;
     }
-    await expect.poll(async () => (await api(p, `/api/mesas/${id}/partida`)).version, espera).not.toBe(version);
-    const despues = (await api(p, `/api/mesas/${id}/partida`)).vista;
-    if (despues.acciones.filter(a => a.tipo === "carta" && a.asiento === despues.asiento).length > propias) return;
+    await control.click({ timeout: 3_000 }).catch(() => {});
+    await expect.poll(async () => (await api(p, `/api/mesas/${id}/partida`)).version, { timeout: 3_000 })
+      .not.toBe(version).catch(() => {});
   }
   assert.fail("Eva no llegó a jugar una carta");
 }
@@ -207,7 +235,7 @@ async function mesaSinServidor(eva) {
   await abrirVoz(eva);
   await boton(eva, "Hablar con la mesa").click();
   await expect(eva.getByText("La voz no está disponible. El juego sigue.").first()).toBeVisible(espera);
-  await eva.getByRole("button", { name: "Cerrar la hoja" }).click();
+  await eva.getByRole("button", { name: "Cerrar la hoja" }).first().click();
   await jugarUnaCarta(eva, id);
   ok("con el servidor de voz caído, la voz avisa y una carta se juega igual");
 }

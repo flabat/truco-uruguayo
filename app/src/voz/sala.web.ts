@@ -1,61 +1,71 @@
 // La sala de voz de la mesa en la web, con livekit-client y el WebRTC del navegador.
 import {
-  DisconnectReason, ParticipantEvent, Room, RoomEvent, Track, type LocalTrackPublication, type Participant,
-  type RemoteParticipant, type RemoteTrack,
+  createLocalAudioTrack, Room, RoomEvent, Track, type LocalTrackPublication, type RemoteParticipant, type RemoteTrack,
 } from "livekit-client";
 import type { EventoVoz } from "./estado.ts";
 import { asientoDeIdentidad } from "./identidad.ts";
+import { aplicarSilenciosParaMi, asientosQueHablan, asientosSilenciados, eventoDeDesconexion } from "./participantes.ts";
 import type { SalaVoz } from "./sala.ts";
 
 export type { SalaVoz } from "./sala.ts";
 
 export const vozPropiaEnEstaPlataforma = typeof RTCPeerConnection === "function" && !!globalThis.navigator?.mediaDevices;
 
-const asientos = (participantes: Iterable<Participant>) =>
-  [...participantes].map(p => asientoDeIdentidad(p.identity)).filter((a): a is number => a !== null);
+const cancelada = () => new DOMException("Se canceló la entrada a la voz.", "AbortError");
 
-/** Cada motivo de desconexión de LiveKit, como evento de la voz. El cierre pedido no avisa nada. */
-function eventoDeDesconexion(motivo: DisconnectReason | undefined): EventoVoz | null {
-  switch (motivo) {
-    case DisconnectReason.CLIENT_INITIATED: return null;
-    case DisconnectReason.DUPLICATE_IDENTITY: return { tipo: "otro-dispositivo" };
-    // La API saca a quien perdió el asiento y cierra la sala de una mesa terminada o cancelada.
-    case DisconnectReason.PARTICIPANT_REMOVED:
-    case DisconnectReason.ROOM_DELETED: return { tipo: "sin-asiento" };
-    default: return { tipo: "error", causa: "servidor" };
+/**
+ * Primero el micrófono y después la sala: nadie entra ni oye a la mesa antes de dar permiso. Si `senal` se aborta
+ * (salir, perder el asiento o desmontar mientras conecta), deja la sala y suelta el micrófono.
+ */
+export async function conectarSala(url: string, token: string, avisar: (ev: EventoVoz) => void, senal?: AbortSignal): Promise<SalaVoz> {
+  const microfono = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+  if (senal?.aborted) {
+    microfono.stop();
+    throw cancelada();
   }
-}
-
-export async function conectarSala(url: string, token: string, avisar: (ev: EventoVoz) => void): Promise<SalaVoz> {
-  const room = new Room({
-    adaptiveStream: false,
-    dynacast: false,
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  });
+  const room = new Room({ adaptiveStream: false, dynacast: false });
   const silenciadosParaMi = new Set<number>();
   const elementos = new Set<HTMLMediaElement>();
   let cerrada = false;
+  let destrabando = false;
 
+  const remotos = () => [...room.remoteParticipants.values()];
+  const microfonoDe = (p: RemoteParticipant) => p.getTrackPublication(Track.Source.Microphone);
   const seSilenciaron = () => avisar({
     tipo: "se-silenciaron",
-    asientos: asientos([...room.remoteParticipants.values()].filter(p => !p.isMicrophoneEnabled)),
+    asientos: asientosSilenciados(remotos().map(p => {
+      const publicacion = microfonoDe(p);
+      return { identidad: p.identity, microfono: publicacion ? { silenciado: publicacion.isMuted } : null };
+    })),
   });
-  const aplicarVolumen = (p: RemoteParticipant) => {
-    const asiento = asientoDeIdentidad(p.identity);
-    p.setVolume(asiento !== null && silenciadosParaMi.has(asiento) ? 0 : 1);
+  const hablan = () => avisar({
+    tipo: "hablando",
+    asientos: asientosQueHablan(room.activeSpeakers.map(p => p.identity),
+      new Set([room.localParticipant.identity, ...remotos().map(p => p.identity)])),
+  });
+  const aplicarSilencios = () => aplicarSilenciosParaMi(
+    remotos().map(p => ({ identidad: p.identity, microfono: microfonoDe(p) as { setEnabled(si: boolean): void } | undefined })),
+    silenciadosParaMi,
+  );
+  const alCambiarParticipantes = () => {
+    seSilenciaron();
+    hablan();
+    aplicarSilencios();
   };
   // Si el navegador no deja sonar el audio todavía, el próximo toque o tecla lo habilita.
   const destrabarAudio = () => {
-    if (room.canPlaybackAudio) return;
+    if (room.canPlaybackAudio || destrabando) return;
+    destrabando = true;
     const una = () => {
       document.removeEventListener("pointerdown", una, true);
       document.removeEventListener("keydown", una, true);
+      destrabando = false;
       void room.startAudio().catch(() => {});
     };
     document.addEventListener("pointerdown", una, true);
     document.addEventListener("keydown", una, true);
   };
-  // Si el permiso se revoca o el micrófono desaparece durante la voz, la pista local termina.
+  // Si el permiso se revoca durante la voz, la pista local termina.
   const vigilarMicrofono = (publicacion: LocalTrackPublication) => {
     if (publicacion.source !== Track.Source.Microphone) return;
     publicacion.track?.mediaStreamTrack.addEventListener("ended", () => {
@@ -67,23 +77,25 @@ export async function conectarSala(url: string, token: string, avisar: (ev: Even
 
   room
     .on(RoomEvent.Reconnecting, () => avisar({ tipo: "reconectando" }))
-    .on(RoomEvent.Reconnected, () => { avisar({ tipo: "conectada" }); seSilenciaron(); })
+    .on(RoomEvent.Reconnected, () => { avisar({ tipo: "conectada" }); alCambiarParticipantes(); })
     .on(RoomEvent.Disconnected, motivo => {
       for (const elemento of elementos) elemento.remove();
       elementos.clear();
+      microfono.stop();
       if (cerrada) return;
       cerrada = true;
       const evento = eventoDeDesconexion(motivo);
       if (evento) avisar(evento);
     })
-    .on(RoomEvent.ActiveSpeakersChanged, hablan => avisar({ tipo: "hablando", asientos: asientos(hablan) }))
+    .on(RoomEvent.ActiveSpeakersChanged, hablan)
     .on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _publicacion, participante: RemoteParticipant) => {
-      if (track.kind !== Track.Kind.Audio) return;
-      const elemento = track.attach();
-      elemento.dataset.vozAsiento = String(asientoDeIdentidad(participante.identity) ?? "");
-      document.body.appendChild(elemento);
-      elementos.add(elemento);
-      aplicarVolumen(participante);
+      if (track.kind === Track.Kind.Audio) {
+        const elemento = track.attach();
+        elemento.dataset.vozAsiento = String(asientoDeIdentidad(participante.identity) ?? "");
+        document.body.appendChild(elemento);
+        elementos.add(elemento);
+      }
+      alCambiarParticipantes();
     })
     .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
       for (const elemento of track.detach()) {
@@ -91,41 +103,45 @@ export async function conectarSala(url: string, token: string, avisar: (ev: Even
         elementos.delete(elemento as HTMLMediaElement);
       }
     })
+    .on(RoomEvent.TrackPublished, alCambiarParticipantes)
+    .on(RoomEvent.TrackUnpublished, alCambiarParticipantes)
     .on(RoomEvent.TrackMuted, seSilenciaron)
     .on(RoomEvent.TrackUnmuted, seSilenciaron)
-    .on(RoomEvent.ParticipantConnected, seSilenciaron)
-    .on(RoomEvent.ParticipantDisconnected, seSilenciaron)
+    .on(RoomEvent.ParticipantConnected, alCambiarParticipantes)
+    .on(RoomEvent.ParticipantDisconnected, alCambiarParticipantes)
     .on(RoomEvent.AudioPlaybackStatusChanged, destrabarAudio)
     .on(RoomEvent.LocalTrackPublished, vigilarMicrofono);
-  room.localParticipant.on(ParticipantEvent.MediaDevicesError, () => {
-    if (!cerrada) avisar({ tipo: "error", causa: "permiso" });
-  });
 
   async function salir() {
     cerrada = true;
     await room.disconnect().catch(() => {});
+    microfono.stop();
   }
 
+  const abortar = () => void salir();
+  senal?.addEventListener("abort", abortar, { once: true });
   try {
     await room.connect(url, token, { autoSubscribe: true });
-    // Sin micrófono no hay voz: el permiso negado deja la sala.
-    await room.localParticipant.setMicrophoneEnabled(true);
+    if (senal?.aborted) throw cancelada();
+    await room.localParticipant.publishTrack(microfono, { source: Track.Source.Microphone });
+    if (senal?.aborted) throw cancelada();
   } catch (error) {
-    // `errorDeVoz` traduce el permiso negado (NotAllowedError) y cualquier otra falla.
     await salir();
     throw error;
+  } finally {
+    senal?.removeEventListener("abort", abortar);
   }
   destrabarAudio();
-  seSilenciaron();
+  alCambiarParticipantes();
 
   return {
     async silenciar(si) {
-      await room.localParticipant.setMicrophoneEnabled(!si);
+      await (si ? microfono.mute() : microfono.unmute());
     },
     silenciarParaMi(asiento, si) {
       if (si) silenciadosParaMi.add(asiento);
       else silenciadosParaMi.delete(asiento);
-      for (const p of room.remoteParticipants.values()) aplicarVolumen(p);
+      aplicarSilencios();
     },
     salir,
   };
