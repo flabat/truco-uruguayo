@@ -127,11 +127,12 @@ async function probarMesaConVoz() {
   await expect(diego.getByText("En la voz: Eva.", { exact: false })).toBeVisible();
   await boton(diego, "Hablar con la mesa").click();
   await conectada(diego);
-  for (const p of [eva, diego]) {
+  // El asiento propio puede no tener rótulo (el 2 contra 2 del teléfono): el estado propio lo muestra el micrófono.
+  for (const [p, otro] of [[eva, asientoDiego], [diego, asientoEva]]) {
     await expect.poll(() => audiosVivos(p), espera).toBe(1);
-    for (const asiento of [asientoEva, asientoDiego]) await expect(p.getByTestId("voz-asiento-" + asiento)).toBeVisible(espera);
+    await expect(p.getByTestId("voz-asiento-" + otro)).toBeVisible(espera);
   }
-  ok("cada jugador recibe el audio del otro y los dos micrófonos se ven en la mesa");
+  ok("cada jugador recibe el audio del otro y ve su micrófono en la mesa");
   const enVoz = (await api(eva, ruta)).asientos.filter(a => a.enVoz).map(a => a.asiento).sort();
   assert.deepEqual(enVoz, [asientoEva, asientoDiego].sort());
 
