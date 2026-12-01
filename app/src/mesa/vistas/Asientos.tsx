@@ -15,6 +15,17 @@ const colorDeEquipo = ["#f2d27a", "#c9886f"] as const;
 // En tercetos, al cambiar de duelo el rótulo del rival nuevo se desliza de su punto al lugar grande.
 const deslizar = LinearTransition.duration(320);
 
+/** El micrófono chico de quien está en la voz propia; tachado si silenció el suyo. */
+function MarcaDeVoz({ asiento, chica }: { asiento: AsientoVisible; chica?: boolean }) {
+  if (!asiento.enVoz && !asiento.hablando && !asiento.silenciadoEnVoz) return null;
+  return (
+    <Text testID={"voz-asiento-" + asiento.asiento} aria-hidden
+      style={[chica ? estilos.marcaChica : estilos.marca, asiento.hablando && estilos.marcaHablando]}>
+      {asiento.silenciadoEnVoz ? "🔇" : "🎙"}
+    </Text>
+  );
+}
+
 function Contenido({ asiento, forma, propio, papel }: {
   asiento: AsientoVisible; forma: GeometriaAsiento["forma"]; propio: boolean; papel: string;
 }) {
@@ -28,6 +39,7 @@ function Contenido({ asiento, forma, propio, papel }: {
           <Text style={estilos.nombreChico} numberOfLines={1}>{propio ? asiento.nombre + " · Vos" : asiento.nombre}</Text>
           {asiento.estadoPico ? <Text style={estilos.estadoPico} numberOfLines={1}>{asiento.estadoPico}</Text> : null}
         </View>
+        <MarcaDeVoz asiento={asiento} chica />
       </View>
     );
   }
@@ -37,15 +49,21 @@ function Contenido({ asiento, forma, propio, papel }: {
         <View style={[estilos.circulo, { backgroundColor: colorDeEquipo[asiento.equipo] }, asiento.turno && estilos.circuloDeTurno]}>
           <Text style={estilos.inicial}>{asiento.inicial}</Text>
         </View>
-        <Text style={[estilos.nombreChico, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>{asiento.nombre}</Text>
+        <View style={estilos.fila}>
+          <Text style={[estilos.nombreChico, estilos.encoger, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>{asiento.nombre}</Text>
+          <MarcaDeVoz asiento={asiento} chica />
+        </View>
       </>
     );
   }
   return (
-    <View style={[estilos.placa, asiento.turno && estilos.placaDeTurno]}>
-      <Text style={[estilos.nombre, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>
-        {propio ? asiento.nombre + " · Vos" : asiento.nombre}
-      </Text>
+    <View style={[estilos.placa, asiento.turno && estilos.placaDeTurno, asiento.hablando && estilos.placaHablando]}>
+      <View style={estilos.fila}>
+        <Text style={[estilos.nombre, estilos.encoger, asiento.turno && estilos.nombreDeTurno]} numberOfLines={1}>
+          {propio ? asiento.nombre + " · Vos" : asiento.nombre}
+        </Text>
+        <MarcaDeVoz asiento={asiento} />
+      </View>
       {papel ? <Text style={estilos.papel} numberOfLines={1}>{papel}</Text> : null}
     </View>
   );
@@ -70,7 +88,8 @@ function Rotulo({ asiento, geo, columna, propio, tercetos }: {
   asiento: AsientoVisible; geo: GeometriaAsiento; columna: Rect; propio: boolean; tercetos: boolean;
 }) {
   const papel = [propio ? null : asiento.papel, ...asiento.etiquetas].filter(Boolean).join(" · ");
-  const etiqueta = [asiento.nombre, propio ? "Vos" : null, papel, asiento.estadoPico, asiento.turno ? "tiene el turno" : null]
+  const voz = asiento.silenciadoEnVoz ? "silenció su micrófono" : asiento.hablando ? "está hablando" : asiento.enVoz ? "en la voz" : null;
+  const etiqueta = [asiento.nombre, propio ? "Vos" : null, papel, asiento.estadoPico, asiento.turno ? "tiene el turno" : null, voz]
     .filter(Boolean).join(", ");
   const punto = geo.forma === "punto" && !propio ? rectDelPunto(geo.rotulo!, columna) : null;
   const alineado = propio ? "izquierda" : punto?.alineado ?? "centro";
@@ -136,6 +155,10 @@ const estilos = StyleSheet.create({
   encoger: { flexShrink: 1 },
   placa: { alignItems: "center", borderColor: "transparent", borderRadius: 10, borderWidth: 1, maxWidth: "100%", paddingHorizontal: 6 },
   placaDeTurno: { backgroundColor: "rgba(255, 232, 132, 0.16)", borderColor: "rgba(255, 232, 132, 0.75)" },
+  placaHablando: { boxShadow: "0 0 8px 2px rgba(140, 220, 170, 0.75)" },
+  marca: { fontSize: 12, lineHeight: 16, opacity: 0.85 },
+  marcaChica: { fontSize: 10, lineHeight: 14, opacity: 0.85 },
+  marcaHablando: { opacity: 1, textShadowColor: "rgba(140, 220, 170, 0.95)", textShadowRadius: 6 },
   nombre: { color: mesaColores.crema, fontFamily: fuentes.textoFuerte, fontSize: 13, lineHeight: 16 },
   nombreChico: { color: mesaColores.crema, fontFamily: fuentes.textoFuerte, fontSize: 11, lineHeight: 14 },
   nombreDeTurno: { color: mesaColores.brillo },

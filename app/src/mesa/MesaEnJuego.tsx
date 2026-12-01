@@ -14,6 +14,8 @@ import { useSesion } from "../ingreso/contexto.tsx";
 import { cliente } from "../ingreso/plataforma.ts";
 import { avisosDeApp } from "../salon/plataforma.ts";
 import { signalVersionFor } from "../../../training/contracts/index.ts";
+import { ProveedorVoz, useInformarMesaAVoz, useVoz } from "../voz/ContextoVoz.tsx";
+import { avisoDePestanaVoz, conVozPropia } from "../voz/vista.ts";
 import { hojaDeLaMesa, type Canto } from "./hoja-cantos.ts";
 import { MesaPantalla, type AccionesMesa } from "./MesaPantalla.tsx";
 import {
@@ -31,6 +33,7 @@ import { useMesaVisible } from "./useMesaVisible.ts";
 import { useEfectos } from "./useEfectos.ts";
 import { usePreferencias } from "./usePreferencias.ts";
 import { AvisoEspera } from "./vistas/AvisoEspera.tsx";
+import { BotonMicrofono } from "./vistas/BotonMicrofono.tsx";
 import { HojaMano } from "./vistas/HojaMano.tsx";
 import { HojaMas } from "./vistas/HojaMas.tsx";
 import { HojaTantos } from "./vistas/HojaTantos.tsx";
@@ -43,9 +46,10 @@ const crearMesa = () => router.replace("/crear");
 const pasosDeLosTercetos: PasosNuevos<PartidaTercetos | undefined> = (anterior, actual, presencio, pendientes) =>
   actual ? pasosDeTercetos(anterior, actual, presencio, pendientes as Paso<PartidaTercetos>[] | undefined) : [];
 
-/** La mesa en juego, conectada a la mesa en vivo. */
+/** La mesa en juego, conectada a la mesa en vivo. La voz propia sigue aunque la mesa deje de verse. */
 export function MesaEnJuego({ id }: { id: string }) {
-  return useMesaVisible() ? <MesaActiva key={id} id={id} /> : null;
+  const visible = useMesaVisible();
+  return <ProveedorVoz key={id} id={id}>{visible ? <MesaActiva key={id} id={id} /> : null}</ProveedorVoz>;
 }
 
 function MesaActiva({ id }: { id: string }) {
@@ -58,6 +62,8 @@ function MesaActiva({ id }: { id: string }) {
   const [presencio] = useState(() => presencioElReparto(id));
   const { ruta, mesa, partida: lectura, conectada, enCorte, reconexion, error, tope, refrescar, abandonar, reemplazar } =
     useMesa(cliente, id, presencio, avisosDeApp);
+  useInformarMesaAVoz(mesa, error);
+  const vozPropia = useVoz();
   const epoca = 2 * reconexion + Number(enCorte);
   useEfectos(eventos, cargadas && preferencias.hapticos, mesa?.asientos.length ?? 0,
     !error && !mesa?.cancelada && !enCorte, epoca);
@@ -116,11 +122,11 @@ function MesaActiva({ id }: { id: string }) {
     ? mesaDeTercetos(mesa, partida, { voz, presentando, cierrePresentado, cartasEnEspera: cartasDeLaEspera(recordadas.current, partida, mesa.miAsiento) })
     : mesaDeJugador(mesa, partida, { voz, presentando, cierrePresentado });
   const indicacion = versionDesconocida ? "Actualizá la aplicación para jugar con esta versión de señas." : tope ?? aviso;
-  const mesaVisible = {
+  const mesaVisible = conVozPropia({
     ...visible,
     puedeJugarCarta: visible.puedeJugarCarta && !bloqueada,
     estado: indicacion ? { titulo: visible.estado.titulo, indicacion } : visible.estado,
-  };
+  }, vozPropia.estado);
   const hojaCantos = hojaDeLaMesa({ presentando, versionDesconocida, ...entradaDeHoja(mesa, partida) });
   const senas = senasEnMesa({ mesa, partida, espectador: false });
 
@@ -152,7 +158,7 @@ function MesaActiva({ id }: { id: string }) {
   const extra = {
     mano: <HojaMano datos={datos} reportar={reportar} />,
     tantos: <HojaTantos datos={datos} />,
-    voz: <HojaVoz ruta={ruta} disponible={mesa.vozDisponible === true} />,
+    voz: <HojaVoz ruta={ruta} disponible={mesa.vozDisponible === true} asientosDeVoz={visible.asientos} miAsiento={mesa.miAsiento} />,
     mas: (
       <HojaMas versionReglas={mesa.versionReglas} politica={mesa.politica} nombreModelo={mesa.edicionModelo?.nombre}
         preferencias={preferencias} cambiar={cambiar} reducirMovimiento={reducirMovimiento} salir={salirAlSalon}
@@ -167,6 +173,8 @@ function MesaActiva({ id }: { id: string }) {
   return (
     <MesaPantalla mesa={mesaVisible} senas={senas} hojaCantos={hojaCantos} cantosBloqueados={bloqueada} acciones={acciones} extra={extra}
       rechazos={rechazos} conectada={conectada} eventos={eventos} liviano={liviano} hapticos={cargadas && preferencias.hapticos}
-      aviso={<AvisoEspera esperas={recibida.esperas} modo={mesa.modo} reemplazar={reemplazar} />} />
+      aviso={<AvisoEspera esperas={recibida.esperas} modo={mesa.modo} reemplazar={reemplazar} />}
+      microfono={<BotonMicrofono />}
+      avisosDePestana={{ voz: vozPropia.disponible && avisoDePestanaVoz(visible.asientos, mesa.miAsiento, vozPropia.estado.fase) }} />
   );
 }

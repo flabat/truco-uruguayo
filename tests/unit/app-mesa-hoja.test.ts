@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { respuestaConFlor } from "@eltruco/cliente/cantos.ts";
+import { avisoDePestanaVoz, vistaDeVozPropia } from "../../app/src/voz/vista.ts";
+import { vozApagada } from "../../app/src/voz/estado.ts";
 import { avisoDeCanto, hojaDeCantos, hojaDeLaMesa, transicionDeHoja, verboDeCanto, type Canto, type EntradaHoja } from "../../app/src/mesa/hoja-cantos.ts";
 
 const base: EntradaHoja = {
@@ -217,4 +219,43 @@ test("la declaración reúne flor, aceptación y subidas, y respeta la consulta 
   assert.deepEqual(hoja?.grupos, []);
   assert.deepEqual(hoja?.notas, [respuestaConFlor]);
   assert.deepEqual(hojaDeCantos({ ...entrada, legales: ["paso-flor"] })?.respuestas, ["paso-flor"]);
+});
+
+const asientosDeVoz = [
+  { asiento: 0, nombre: "Ana", enVoz: false },
+  { asiento: 1, nombre: "Diego", enVoz: true },
+  { asiento: 2, nombre: "Beto", enVoz: false },
+  { asiento: 3, nombre: "Carla", enVoz: true },
+];
+
+test("la hoja ofrece hablar con la mesa solo con voz propia", () => {
+  assert.equal(vistaDeVozPropia({ disponible: false, estado: vozApagada, asientos: asientosDeVoz, miAsiento: 0 }), null);
+  const apagada = vistaDeVozPropia({ disponible: true, estado: vozApagada, asientos: asientosDeVoz, miAsiento: 0 });
+  assert.equal(apagada?.boton, "Hablar con la mesa");
+  assert.equal(apagada?.nota, "Te escuchan solo quienes están sentados en esta mesa. No se graba.");
+  assert.equal(apagada?.presentes, "En la voz: Diego y Carla.");
+  assert.deepEqual(apagada?.lista, []);
+  const conectada = vistaDeVozPropia({
+    disponible: true, estado: { ...vozApagada, fase: "conectada", silenciadosParaMi: [3] }, asientos: asientosDeVoz, miAsiento: 0,
+  });
+  assert.equal(conectada?.boton, "Salir de la voz");
+  assert.deepEqual(conectada?.lista, [
+    { asiento: 1, nombre: "Diego", silenciadoParaMi: false },
+    { asiento: 3, nombre: "Carla", silenciadoParaMi: true },
+  ]);
+  const error = vistaDeVozPropia({
+    disponible: true, estado: { ...vozApagada, fase: "error", aviso: "La voz no está disponible. El juego sigue." }, asientos: asientosDeVoz, miAsiento: 0,
+  });
+  assert.equal(error?.boton, "Hablar con la mesa");
+  assert.equal(error?.aviso, "La voz no está disponible. El juego sigue.");
+  // Un aviso que apagó la voz se sigue viendo, aunque la mesa ya no la ofrezca.
+  const otro = vistaDeVozPropia({ disponible: false, estado: { ...vozApagada, aviso: "Entraste a la voz desde otro dispositivo." }, asientos: asientosDeVoz, miAsiento: 0 });
+  assert.equal(otro?.aviso, "Entraste a la voz desde otro dispositivo.");
+  assert.equal(otro?.boton, null);
+});
+
+test("la pestaña Voz avisa cuando otros hablan y yo no", () => {
+  assert.equal(avisoDePestanaVoz(asientosDeVoz, 0, "apagada"), true);
+  assert.equal(avisoDePestanaVoz(asientosDeVoz, 0, "conectada"), false);
+  assert.equal(avisoDePestanaVoz(asientosDeVoz.map(a => ({ ...a, enVoz: a.asiento === 0 })), 0, "apagada"), false);
 });

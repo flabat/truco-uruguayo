@@ -10,7 +10,7 @@ import { politicaPieParejas } from "@eltruco/motor/modelo-pie.ts";
 import { esMetaDeChico, metaPorModalidad } from "@eltruco/motor/chico.ts";
 import { versionReglasOnline, versionReglasTercetos } from "@eltruco/motor/mesa-online.ts";
 import type { crearVoz } from "./voz-discord.ts";
-import type { VozPropia } from "./voz-propia.ts";
+import { vistaConVozPropia, type VozPropia } from "./voz-propia.ts";
 import { permiteTercetos, exigirTercetos } from "./funciones.ts";
 import { jugadorDeSesion } from "./auth.ts";
 import { origenValido } from "./sesion.ts";
@@ -255,15 +255,7 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         const vista = await leerMesa(pool, mesa[1], jugador.id, web);
         if (!vista) await exigirSinSalida(pool, mesa[1], jugador.id);
         if (!vista) throw new ErrorPeticion(404, "No se encontró tu mesa.");
-        const presentes = vozPropia?.enVoz(vista.id);
-        responderJson(res, 200, {
-          ...vista, vozDisponible: Boolean(voz),
-          // La voz propia: toda la mesa ve qué asientos están en la voz, aunque no haya entrado.
-          ...(presentes && {
-            vozPropiaDisponible: true,
-            asientos: vista.asientos.map(asiento => ({ ...asiento, enVoz: presentes.has(asiento.asiento) })),
-          }),
-        });
+        responderJson(res, 200, { ...vistaConVozPropia(vista, vozPropia), vozDisponible: Boolean(voz) });
         return;
       }
       if (req.method !== "POST" || (mesa && !mesa[2])) throw new ErrorPeticion(405, "Método no permitido.");
@@ -301,7 +293,7 @@ export function crearRutasMesas(pool: Pool, web: URL, alCambiar: (mesaId: string
         db.release();
       }
       if (cambio.cambiado) alCambiar(cambio.id);
-      responderJson(res, path === "/api/mesas" ? 201 : 200, vista);
+      responderJson(res, path === "/api/mesas" ? 201 : 200, vista && vistaConVozPropia(vista, vozPropia));
     } catch (error) {
       if (!(error instanceof ErrorPeticion)) throw error;
       if ("espera" in error && typeof error.espera === "number" && error.espera) res.setHeader("Retry-After", String(error.espera));

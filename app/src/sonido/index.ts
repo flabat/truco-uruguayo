@@ -17,12 +17,10 @@ export type { CantoVoz, FraseVoz, MotivoTantos } from "./frases.ts";
 
 const esWeb = Platform.OS === "web";
 const pistas = new Map<string, PistaAudio>();
-let modoListo: Promise<void> | null = null;
-
 const motor: MotorAudio = {
+  // Respeta el interruptor de silencio del iPhone y no corta la música de otra app.
+  modoDeJuego: () => setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers" }),
   pista(nombre) {
-    // Respeta el interruptor de silencio del iPhone y no corta la música de otra app.
-    modoListo ??= setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers" }).catch(() => {});
     let pista = pistas.get(nombre);
     if (!pista) pistas.set(nombre, (pista = crearPista(fuente => createAudioPlayer(fuente))));
     return pista;
@@ -87,3 +85,9 @@ export function useSonidoActivado(): [boolean, (activo: boolean) => void] {
   const activo = useSyncExternalStore(reproductor.suscribir, reproductor.activado, reproductor.activado);
   return [activo, valor => void reproductor.cambiar(valor)];
 }
+
+/** La voz propia baja los cantos y los efectos (0.5 mientras otro habla) o los calla (0) donde hay eco. */
+export const fijarVolumenDeMesa = (factor: number): void => reproductor.fijarVolumen(factor);
+
+/** Con `true`, el sonido no reconfigura la sesión de audio que maneja la voz. Con `false`, vuelve el modo del juego. */
+export const cederSesionDeAudio = (si: boolean): void => reproductor.cederSesion(si);

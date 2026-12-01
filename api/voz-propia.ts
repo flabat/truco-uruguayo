@@ -321,3 +321,15 @@ export async function atenderWebhook(c: ConfigLiveKit, voz: VozPropia, req: Inco
   await voz.evento(evento);
   res.writeHead(200).end();
 }
+
+/**
+ * La voz propia en una vista de la mesa: toda la mesa ve qué asientos están en la voz, aunque no haya entrado.
+ * Va en la lectura y en las respuestas de los POST, para que la app no pierda la marca al reemplazar la vista.
+ */
+export function vistaConVozPropia<V extends { id: string; asientos: { asiento: number }[] }>(
+  vista: V, vozPropia: Pick<VozPropia, "enVoz"> | undefined,
+): V | V & { vozPropiaDisponible: true; asientos: (V["asientos"][number] & { enVoz: boolean })[] } {
+  const presentes = vozPropia?.enVoz(vista.id);
+  if (!presentes) return vista;
+  return { ...vista, vozPropiaDisponible: true, asientos: vista.asientos.map(a => ({ ...a, enVoz: presentes.has(a.asiento) })) };
+}

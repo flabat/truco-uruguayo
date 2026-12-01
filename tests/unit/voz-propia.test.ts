@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import type { Pool } from "pg";
 import { FalloLiveKit, type ConfigLiveKit, type Participante, type Salas } from "../../api/livekit.ts";
 import type { VistaMesa } from "../../api/mesas.ts";
-import { atenderWebhook, crearVozPropia, EsperaVoz, firmaDeOcupante } from "../../api/voz-propia.ts";
+import { atenderWebhook, crearVozPropia, EsperaVoz, firmaDeOcupante, vistaConVozPropia } from "../../api/voz-propia.ts";
 
 const c: ConfigLiveKit = {
   clave: "truco-voz", secreto: "s".repeat(64), interna: new URL("http://voz:7880"), publica: "wss://eltru.co/voz",
@@ -376,4 +376,14 @@ test("el webhook sin firma válida responde 401 y no cambia nada", async () => {
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test("toda vista de la mesa lleva la voz propia, no solo la lectura", () => {
+  const vista = { id: "m1", asientos: [{ asiento: 0, nombre: "Ana" }, { asiento: 1, nombre: "Beto" }] };
+  assert.equal(vistaConVozPropia(vista, undefined), vista);
+  const conVoz = vistaConVozPropia(vista, { enVoz: () => new Set([1]) });
+  assert.equal(conVoz.vozPropiaDisponible, true);
+  assert.deepEqual(conVoz.asientos.map(a => a.enVoz), [false, true]);
+  // Una mesa sin nadie en la voz igual la ofrece: el conjunto vacío no la apaga.
+  assert.deepEqual(vistaConVozPropia(vista, { enVoz: () => new Set() }).asientos.map(a => a.enVoz), [false, false]);
 });

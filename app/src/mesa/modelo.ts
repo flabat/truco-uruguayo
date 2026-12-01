@@ -33,6 +33,12 @@ export interface AsientoVisible {
   turno: boolean;
   /** Tercetos: «Ya jugó», «En duelo», «Duelo 3», «Sin jugar». */
   estadoPico: string | null;
+  /** Está en la voz propia de la mesa. Toda la mesa lo ve; el espectador, nunca. */
+  enVoz: boolean;
+  /** Habla ahora. Solo se sabe estando en la voz (`conVozPropia`). */
+  hablando: boolean;
+  /** Silenció su micrófono. Solo se sabe estando en la voz. */
+  silenciadoEnVoz: boolean;
 }
 
 export interface FinDeMano {
@@ -207,6 +213,9 @@ export function mesaDeJugador(mesa: Mesa, partida: Partida, p: { voz?: Voz; pres
       parda: jugada !== null && cerrada?.resultado.tipo === "parda",
       turno: v.turno === a.asiento,
       estadoPico: null,
+      enVoz: a.enVoz === true,
+      hablando: false,
+      silenciadoEnVoz: false,
     };
   });
 
@@ -604,6 +613,9 @@ export function mesaDeEspectador(m: MesaObservada, p: { voz?: Voz; presentando?:
       parda: jugada !== null && cerrada?.resultado.tipo === "parda",
       turno: t.turnoDeCartas === a.asiento,
       estadoPico: null,
+      enVoz: false,
+      hablando: false,
+      silenciadoEnVoz: false,
     };
   });
   const pareja = (e: number) => m.asientos.filter(a => a.equipo === e).map(a => a.nombre).join(" y ");
