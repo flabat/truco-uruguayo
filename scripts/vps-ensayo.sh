@@ -66,7 +66,11 @@ sha=$(git rev-parse HEAD)
 release=$sha
 [[ -z $(git status --porcelain) ]] || release="$sha-sucio"
 echo "$release" >> "$tmp/etiquetas"
-main=$(git ls-remote origin refs/heads/main | cut -f1)
+# La versión vX.Y.Z que desplaza la publicación manual, con la misma regla que el temporizador.
+publicada=$(git ls-remote origin refs/heads/main 'refs/tags/v*' | python3 -B -c '
+import sys; sys.path.insert(0, "infra/despliegue"); from desplegar import latest_version
+print((latest_version(sys.stdin.read()) or ("sin-version",))[0])')
+echo "v0.0.0 $sha" > "$tmp/estado/version"
 
 python3 -B scripts/vps.py .
 dc() { docker compose -p "$project" "$@"; }
@@ -74,7 +78,9 @@ for service in web api identidad; do
   image=$(docker inspect --format '{{.Config.Image}}' "$(dc ps -q "$service")")
   [[ $image == "truco-oriental/$service:$release" ]] || { echo "$service corre $image" >&2; exit 1; }
 done
-[[ $(cat "$tmp/estado/manual") == "$main $release" ]] || { echo "Marca inesperada: $(cat "$tmp/estado/manual")" >&2; exit 1; }
+[[ $(cat "$tmp/estado/manual") == "$publicada $release" ]] || { echo "Marca inesperada: $(cat "$tmp/estado/manual")" >&2; exit 1; }
+# El temporizador vuelve a arrancar su versión cuando se retira la marca.
+[[ ! -e "$tmp/estado/version" ]] || { echo "Quedó el registro de la versión automática" >&2; exit 1; }
 [[ -f "$tmp/raiz/manuales/$release/infra/produccion/Caddyfile" ]]
 # Caddy no tiene healthcheck y cada contenedor nuevo recibe otro puerto aleatorio.
 portada() {
@@ -106,7 +112,7 @@ rm -f .vps-ensayo-sin-commit
 for service in api identidad; do
   docker image inspect "truco-oriental/$service:$web_release" >/dev/null
 done
-[[ $(cat "$tmp/estado/manual") == "$main $web_release" ]]
+[[ $(cat "$tmp/estado/manual") == "$publicada $web_release" ]]
 portada
 
 # GET /api/version publica el commit y la rama con que se construyó la API.

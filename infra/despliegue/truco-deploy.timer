@@ -1,5 +1,5 @@
 [Unit]
-Description=Comprobar despliegues de main de El Truco
+Description=Comprobar si hay una versión nueva de El Truco para publicar
 
 [Timer]
 OnBootSec=1min
