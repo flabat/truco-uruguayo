@@ -1,10 +1,11 @@
+import { indicacionesParaPresentar } from "../../api/tablero-espectador.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cartaParaJugar, elegirAccionConPie, elegirIndicacionesPie } from "@eltruco/motor/bot-pie.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import { aplicarOnline, iniciarOnline, vistaOnline, type AccionOnline, type EstadoOnline, type RepartoOnline } from "@eltruco/motor/mesa-online.ts";
 import type { Asiento, TresCartas } from "@eltruco/motor/reparto.ts";
-import { cartasPedidas, catalogoGestosPie, crearIndicacionPie, gestosDeCartas, significadoDeGesto, textoDeIndicacion, pieQueResponde, vistaDelPie, type IndicacionPie } from "@eltruco/motor/senas-pie.ts";
+import { cartasPedidas, catalogoGestosPie, crearIndicacionPie, gestosDeCartas, indicacionParaAsiento, significadoDeGesto, textoDeIndicacion, textoDePedido, pieQueResponde, vistaDelPie, type IndicacionPie } from "@eltruco/motor/senas-pie.ts";
 
 const manos: TresCartas[] = [
   ["copas-02", "bastos-01", "oros-04"], ["bastos-06", "copas-03", "oros-06"],
@@ -209,8 +210,17 @@ test("en tercetos el pie arma un solo plan: juega el más fuerte con la carta no
   assert.deepEqual(plan, [{destinatario:0,frase:"juga",carta:"beso"},{destinatario:2,frase:"veni"}]);
   const dichas: IndicacionPie[] = [];
   for (const p of plan) dichas.push(crearIndicacionPie(e,4,p.destinatario,p.frase,1,dichas,p.carta)!);
-  assert.deepEqual(dichas.map(d => textoDeIndicacion(d)), ["Jugá el 4 de la muestra","Vení"]);
-  assert.equal(textoDeIndicacion(dichas[0], reparto6.muestra), "Jugá el 4 de espadas");
+  // #551: la mesa oye la frase sola. La carta la leen el pie y el destinatario, como las señas.
+  assert.deepEqual(dichas.map(d => textoDeIndicacion(d)), ["Jugá","Vení"]);
+  assert.deepEqual(dichas.map(d => textoDePedido(d)), ["Jugá el 4 de la muestra","Vení"]);
+  assert.equal(textoDePedido(dichas[0], reparto6.muestra), "Jugá el 4 de espadas");
+  for (const asiento of [0, 4]) assert.equal(indicacionParaAsiento(dichas[0], asiento).carta, "beso");
+  for (const asiento of [1, 2, 3, 5, undefined]) {
+    assert.deepEqual(indicacionParaAsiento(dichas[0], asiento), { emisor: 4, destinatario: 0, frase: "juga", vuelta: 1, indiceAccion: dichas[0].indiceAccion });
+  }
+  assert.equal(indicacionParaAsiento(dichas[1], 1), dichas[1]);
+  const carta = (asiento?: number) => indicacionesParaPresentar(e, dichas, asiento)[0].carta;
+  assert.deepEqual([0, 1, 2, 3, 4, 5, undefined].map(carta), ["beso", undefined, undefined, undefined, "beso", undefined, undefined]);
 });
 
 test("si el pie tiene la mejor carta, les dice «Vení» a todos y no nombra cartas", () => {
@@ -257,10 +267,10 @@ test("la computadora que recibe «Jugá» con carta tira esa carta si alcanza pa
 test("si la muestra es una pieza, el pie nombra el 12 del palo, que es la carta que tiene el compañero", () => {
   assert.deepEqual(gestosDeCartas(["copas-12"], "copas-10"), ["ojo-izquierdo"]);
   assert.equal(significadoDeGesto("ojo-izquierdo", "copas-10"), "12 de copas");
-  assert.equal(textoDeIndicacion({ frase: "juga", carta: "ojo-izquierdo" }, "copas-10"), "Jugá el 12 de copas");
-  assert.equal(textoDeIndicacion({ frase: "juga", carta: "ojo-derecho" }, "copas-10"), "Jugá el 11 de copas");
+  assert.equal(textoDePedido({ frase: "juga", carta: "ojo-izquierdo" }, "copas-10"), "Jugá el 12 de copas");
+  assert.equal(textoDePedido({ frase: "juga", carta: "ojo-derecho" }, "copas-10"), "Jugá el 11 de copas");
   assert.equal(significadoDeGesto("labio-inferior", "copas-03"), "Tres");
-  assert.equal(textoDeIndicacion({ frase: "juga", carta: "ojo-izquierdo" }), "Jugá el 10 de la muestra");
+  assert.equal(textoDePedido({ frase: "juga", carta: "ojo-izquierdo" }), "Jugá el 10 de la muestra");
 });
 
 test("con señas al pie, el pie de la computadora responde el envido del rival por sus compañeros humanos", () => {

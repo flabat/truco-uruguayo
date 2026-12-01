@@ -35,7 +35,10 @@ export interface IndicacionPie {
   emisor: Asiento;
   destinatario: Asiento;
   frase: FrasePie;
-  /** Sólo con «Jugá»: la carta que el pie conoce por las señas del destinatario. */
+  /**
+   * Sólo con «Jugá»: la carta que el pie conoce por las señas del destinatario. Es privada como las señas:
+   * la ven el pie y el destinatario. El resto de la mesa oye «Jugá» a secas.
+   */
   carta?: CartaPedida;
   /** Vuelta de la mano, empezando en 1. */
   vuelta: number;
@@ -61,10 +64,22 @@ export function nombreDeCartaPedida(carta: CartaPedida, muestra?: CardId): strin
   return texto[0].toLocaleLowerCase("es-UY") + texto.slice(1);
 }
 
-/** «Jugá», «Jugá el 2 de la muestra», «Vení». */
-export function textoDeIndicacion(i: Pick<IndicacionPie, "frase" | "carta">, muestra?: CardId): string {
-  const frase = textoFrasePie[i.frase];
+/** Lo que oye toda la mesa: «Jugá», «Vení», «Voy a vos». Nunca nombra la carta. */
+export function textoDeIndicacion(i: Pick<IndicacionPie, "frase">): string {
+  return textoFrasePie[i.frase];
+}
+
+/** Lo que leen el pie y el destinatario: «Jugá el 2 de la muestra». Sin carta, igual que la frase pública. */
+export function textoDePedido(i: Pick<IndicacionPie, "frase" | "carta">, muestra?: CardId): string {
+  const frase = textoDeIndicacion(i);
   return i.carta ? frase + " el " + nombreDeCartaPedida(i.carta, muestra) : frase;
+}
+
+/** La indicación como la recibe un asiento: la carta sólo llega al pie que la pidió y a su destinatario. */
+export function indicacionParaAsiento<I extends Pick<IndicacionPie, "emisor" | "destinatario" | "carta">>(i: I, asiento?: number): I {
+  if (i.carta === undefined || asiento === i.emisor || asiento === i.destinatario) return i;
+  const { carta: _privada, ...publica } = i;
+  return publica as I;
 }
 
 /** Las cartas de una mano que corresponden a la carta pedida. */
@@ -158,6 +173,7 @@ export function vistaDelPie(estado: EstadoOnline, asiento: Asiento, atendidos: r
 /**
  * El árbitro fija emisor e índice. La API proporciona estado e indicaciones de la misma mano bajo el bloqueo de mesa.
  * `carta` sólo acompaña a «Jugá» y tiene que ser un gesto que el destinatario le mostró al pie en esta vuelta.
+ * No forma parte de la palabra pública: ver `indicacionParaAsiento`.
  */
 export function crearIndicacionPie(estado: EstadoOnline, asiento: Asiento, destinatario: unknown, frase: unknown,
   vuelta: unknown, atendidos: readonly DestinoPie[], carta?: unknown): IndicacionPie | undefined {

@@ -4,7 +4,7 @@ import { cartasPorId } from "@eltruco/cliente/cartas.ts";
 import type { Mesa, Partida, PartidaTercetos } from "@eltruco/cliente/cliente.ts";
 import type { CardId } from "@eltruco/motor/cartas.ts";
 import {
-  cartasPedidas, significadoDeGesto, textoDeIndicacion, versionSenasPie, type CartaPedida, type FrasePie, type GestoPie,
+  cartasPedidas, significadoDeGesto, textoDePedido, versionSenasPie, type CartaPedida, type FrasePie, type GestoPie,
 } from "@eltruco/motor/senas-pie.ts";
 import { canSeeSignal, signals, signalVersionFor } from "../../../training/contracts/index.ts";
 import juego from "../../../src/data/juego.json" with { type: "json" };
@@ -83,7 +83,7 @@ export function senasEnMesa({ mesa, partida, espectador }: {
         destinatario, nombre: nombre(destinatario), frases, esperando: pie.esperando === destinatario,
         pedidas: !frases.includes("juga") ? [] : (pie.grupos.find(g => g.emisor === destinatario)?.gestos ?? [])
           .filter((g): g is CartaPedida => g !== "ojos-cerrados")
-          .map(carta => ({ carta, texto: textoDeIndicacion({ frase: "juga", carta }, muestra) })),
+          .map(carta => ({ carta, texto: textoDePedido({ frase: "juga", carta }, muestra) })),
       })),
     };
   }
@@ -111,7 +111,7 @@ function pedidoDelPie(partida: Partida | PartidaTercetos, pie: number, vuelta: n
   const propia = dichas.find(i => i.destinatario === propio);
   if (!propia) return undefined;
   const juega = propia.frase === "veni" ? dichas.find(i => i.frase !== "veni" && i.destinatario !== propio) : undefined;
-  const texto = nombre(pie) + ": " + textoDeIndicacion(propia, vista.muestra)
+  const texto = nombre(pie) + ": " + textoDePedido(propia, vista.muestra)
     + (juega ? " · juega " + nombre(juega.destinatario) : "");
   const cartas = propia.carta && "cartas" in vista ? cartasPedidas(vista.cartas, propia.carta, vista.muestra) : [];
   return { texto, cartas };
