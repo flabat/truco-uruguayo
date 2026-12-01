@@ -277,12 +277,27 @@ En una máquina nueva, además de Docker con Compose, se usan Git, Python 3, GNU
 
 ```sh
 install -Dm755 infra/despliegue/desplegar.py /usr/local/lib/truco-oriental/desplegar.py
-install -m644 infra/despliegue/truco-deploy.{service,timer} /etc/systemd/system/
+install -m644 infra/despliegue/truco-deploy.service infra/despliegue/truco-deploy.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now truco-deploy.timer
 ```
 
-Repetí la instalación si cambia el ejecutor o sus unidades de systemd. El proyecto Compose mantiene el mismo nombre y conserva sus volúmenes entre versiones.
+El proyecto Compose mantiene el mismo nombre y conserva sus volúmenes entre versiones.
+
+### Cambios en el ejecutor
+
+systemd ejecuta las copias instaladas del ejecutor y de sus unidades, no las de la versión publicada. Cuando se publica una versión que las cambia, el cambio no entra en vigor hasta que se reinstalan. Al final de cada ejecución, incluso si la publicación falló, el ejecutor compara esas copias con las de `/opt/truco-oriental/current`. Si alguna difiere, escribe en el registro un aviso con prioridad *warning* que nombra los archivos y el comando para reinstalar. El aviso se repite cada tres minutos hasta la reinstalación. Aparece en `journalctl -u truco-deploy.service`, se filtra con `-p warning` y se ve en `systemctl status truco-deploy.service`.
+
+Para reinstalar desde la versión publicada, en una shell de administrador:
+
+```sh
+cd /opt/truco-oriental/current
+install -Dm755 infra/despliegue/desplegar.py /usr/local/lib/truco-oriental/desplegar.py
+install -m644 infra/despliegue/truco-deploy.service infra/despliegue/truco-deploy.timer /etc/systemd/system/
+systemctl daemon-reload
+```
+
+La próxima ejecución ya usa el ejecutor nuevo. Revisá su registro. El ejecutor no se reemplaza solo: si una versión rota se instalara sin que nadie la mire, el temporizador no podría publicar la corrección y habría que entrar por SSH ([#544](https://github.com/flabat/truco-uruguayo/issues/544)).
 
 ### Pausa temporal de las copias
 

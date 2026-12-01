@@ -1,14 +1,17 @@
+import contextlib
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-FILE = Path(__file__).resolve().parents[2] / "infra/despliegue/desplegar.py"
+REPO = Path(__file__).resolve().parents[2]
+FILE = REPO / "infra/despliegue/desplegar.py"
 spec = importlib.util.spec_from_file_location("desplegar", FILE)
 d = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(d)
@@ -386,3 +389,113 @@ class ChecksTest(unittest.TestCase):
             self.assertRegex(env["TRUCO_FECHA"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
             d.compose("a" * 40, "up")
             self.assertNotIn("TRUCO_ETIQUETA", run.call_args.kwargs["env"])
+
+
+class InstallationTest(unittest.TestCase):
+    """systemd usa copias instaladas a mano; si difieren de la versión publicada, el registro avisa."""
+    sha = "a" * 40
+    new = "c" * 40
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.installed = {}
+        for source in d.INSTALLED:
+            installed = self.root / "instalado" / Path(source).name
+            installed.parent.mkdir(exist_ok=True)
+            installed.write_text(f"{source} de {self.sha}\n")
+            self.installed[source] = installed
+        patcher = patch.multiple(d, ROOT=self.root, INSTALLED=self.installed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.release = self.publish(self.sha)
+
+    def publish(self, sha, changed=()):
+        release = self.root / "automaticas" / sha
+        for source in d.INSTALLED:
+            published = release / source
+            published.parent.mkdir(parents=True, exist_ok=True)
+            published.write_text(f"{source} de {self.new if source in changed else self.sha}\n")
+        d.point("current", release)
+        return release
+
+    def warnings(self, action=None):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            (action or d.warn_outdated_installation)()
+        return output.getvalue().splitlines()
+
+    def test_matching_installation_is_silent(self):
+        self.assertEqual(self.warnings(), [])
+
+    def test_changed_runner_warns_with_reinstall_command(self):
+        runner = "infra/despliegue/desplegar.py"
+        (self.release / runner).write_text("ejecutor nuevo\n")
+        lines = self.warnings()
+        self.assertEqual(len(lines), 2)
+        # "<4>" es la prioridad warning de sd-daemon(3): journald la aplica y la quita del texto.
+        self.assertTrue(all(line.startswith("<4>") for line in lines))
+        self.assertIn(str(self.installed[runner]), lines[0])
+        self.assertIn(self.sha, lines[0])
+        self.assertNotIn("truco-deploy.timer", lines[0])
+        self.assertIn(f"cd {self.root / 'current'} && " + " && ".join(d.REINSTALL), lines[1])
+
+    def test_changed_or_missing_unit_warns(self):
+        timer = "infra/despliegue/truco-deploy.timer"
+        service = "infra/despliegue/truco-deploy.service"
+        for change in (lambda: self.installed[timer].write_text("[Timer]\nOnUnitInactiveSec=1min\n"),
+                       lambda: self.installed[timer].unlink(),
+                       lambda: (self.release / timer).unlink()):
+            with self.subTest(change=change):
+                self.release = self.publish(self.sha)
+                for source, installed in self.installed.items():
+                    installed.write_text(f"{source} de {self.sha}\n")
+                change()
+                lines = self.warnings()
+                self.assertEqual(len(lines), 2)
+                self.assertIn(str(self.installed[timer]), lines[0])
+                self.assertNotIn(str(self.installed[service]), lines[0])
+
+    def test_without_published_release_is_silent(self):
+        (self.root / "current").unlink()
+        self.assertEqual(self.warnings(), [])
+        # Un enlace roto tampoco tiene con qué comparar.
+        (self.root / "current").symlink_to(self.root / "automaticas" / ("d" * 40))
+        self.assertEqual(self.warnings(), [])
+
+    def test_runs_after_each_deploy_against_the_new_release(self):
+        # El aviso compara con la versión que la misma ejecución acaba de publicar.
+        runner = "infra/despliegue/desplegar.py"
+        with patch.object(d, "deploy", side_effect=lambda: self.publish(self.new, changed={runner})) as deploy:
+            lines = self.warnings(d.main)
+        deploy.assert_called_once_with()
+        self.assertEqual(len(lines), 2)
+        self.assertIn(self.new, lines[0])
+        # Sin publicaciones nuevas, el aviso se repite en cada ejecución hasta que se reinstala.
+        with patch.object(d, "deploy"):
+            self.assertEqual(len(self.warnings(d.main)), 2)
+            shutil.copy(self.root / "current" / runner, self.installed[runner])
+            self.assertEqual(self.warnings(d.main), [])
+
+    def test_failed_deploy_still_warns(self):
+        (self.release / "infra/despliegue/desplegar.py").write_text("ejecutor nuevo\n")
+        output = io.StringIO()
+        with patch.object(d, "deploy", side_effect=RuntimeError("TLS")), contextlib.redirect_stdout(output):
+            with self.assertRaises(RuntimeError):
+                d.main()
+        self.assertEqual(len(output.getvalue().splitlines()), 2)
+
+
+class InstalledPathsTest(unittest.TestCase):
+    def test_paths_match_units_and_guide(self):
+        unit = (REPO / "infra/despliegue/truco-deploy.service").read_text()
+        execstart = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
+        self.assertTrue(execstart.endswith(f" {d.INSTALLED['infra/despliegue/desplegar.py']}"))
+        for source, installed in d.INSTALLED.items():
+            self.assertTrue((REPO / source).is_file(), source)
+            if source.endswith((".service", ".timer")):
+                self.assertEqual(installed, Path("/etc/systemd/system") / Path(source).name)
+        guide = (REPO / "docs/produccion.md").read_text()
+        for command in d.REINSTALL:
+            self.assertIn(f"\n{command}\n", guide)
