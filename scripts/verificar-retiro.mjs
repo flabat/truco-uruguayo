@@ -113,6 +113,8 @@ async function llevarAlTurnoDeA(id, a, b) {
     if (!partida.vista.resultado && elegirAccionOnline(partida.vista)) return partida;
     if (await pasarSiEsperan(id, a, partida)) continue;
     const deB = await servicio.leer(id, b.id);
+    // Las computadoras juegan desde el trabajador de la API: si jugaron entre las dos lecturas, A puede tener que responder.
+    if (deB.version !== partida.version) continue;
     if (deB.vista.resultado) {
       if (deB.ganadorPartida !== null) throw new Error("El chico terminó antes del turno de A.");
       await servicio.ejecutar(id, b.id, "siguiente", comando(deB.version));
