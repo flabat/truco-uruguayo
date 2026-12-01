@@ -12,6 +12,38 @@ bash scripts/verificar-produccion.sh
 
 Se puede elegir un contexto Docker de dos CPU y 4 GiB con `DOCKER_CONTEXT`. El ensayo crea su propio proyecto con puertos aleatorios en loopback, cuentas descartables y un servidor REST de copias en una red aislada. Comprueba la redirección HTTP, el certificado local de Caddy, el ingreso por contraseña, la cookie segura y las jugadas por HTTPS con avisos WSS. La tarea programada guarda la copia. El ensayo reemplaza los volúmenes del proyecto, vuelve a ingresar con la cuenta recuperada, compara la vista completa de la partida y juega otro turno. La CA local se instala sólo en el cliente y la API del ensayo.
 
+## Capacidad
+
+**Cifra admitida: 200 mesas simultáneas**, cada una con un jugador, computadoras en los demás asientos y un espectador, en dos CPU y 4 GiB. Alrededor de 300 la espera de la computadora empieza a notarse y con 400 el servidor ya no da abasto. Se midió el 29 de noviembre de 2026 (#526) con los modelos activos del VPS (duelo `5ddfce0cc19f`, parejas al pie `3844512649a4`), en una VM arm64.
+
+| Mesas con jugador, 10 min | Memoria máxima: API / PostgreSQL / Keycloak / Caddy | VM libre (mín.) | CPU media de PostgreSQL | Jugada p95 | Espera de la computadora p95 / p99 | Jugadas por mesa y minuto | Veredicto |
+|---|---|---|---|---|---|---|---|
+| 200 | 258 / 224 / 516 / 77 MiB | 2222 MiB | 58 % | 29 ms | 0,4 / 1,9 s | 13,9 | aguanta |
+| 300 | 255 / 249 / 512 / 104 MiB | 2118 MiB | 89 % | 89 ms | 2,4 / 5,9 s | 12,9 | límite |
+| 400 | 272 / 289 / 535 / 139 MiB | 2101 MiB | 91 % | 164 ms | 4,8 / 17 s | 8,1 | no aguanta |
+
+En las tres corridas no hubo errores, desconexiones, reinicios ni respaldo de la inferencia. La inferencia guardada en `juego.inferencias` tuvo p95 de 1,1 a 1,7 ms en duelo y de 0,4 a 0,5 ms en parejas al pie. La memoria no limita: la VM conservó más de 2 GiB libres, y la API, con 400 conexiones WebSocket y 400 espectadores, no pasó de 272 MiB.
+
+Cómo leerla:
+
+- Cada mesa es un duelo o una pareja al pie, como las crea la app. El jugador simulado mira la mesa por WebSocket, relee su vista en cada aviso, da una frase por vuelta al compañero que se la ofrece y juega una acción legal al azar después de pensar entre 1,5 y 4 s. El espectador consulta el tablero del salón cada dos segundos, como el visor. El azar acepta la falta envido a menudo: los chicos duran poco y la corrida también ejercita las altas (833 mesas en diez minutos con 200).
+- La *jugada* va del envío por WebSocket a la confirmación. La *espera de la computadora* va de esa confirmación hasta que vuelve a tocarle al jugador e incluye los turnos de las computadoras. Las latencias son del régimen estable, desde un minuto después de la rampa.
+- Lo que satura es el camino de los turnos de computadora: un solo trabajador por proceso los atiende de a una mesa por vez, con varias consultas a PostgreSQL por turno. Con 600 mesas llegó a haber 343 turnos listos en cola a la vez. PostgreSQL es el servicio con más CPU; la API usa menos de media CPU. Sin pausas, 200 ensayos entre computadoras (`computadoras`, sin espectadores porque un ensayo no puede ser público) resolvieron 212 decisiones por segundo con la API al 21 % de CPU de media.
+- Keycloak arranca sin `--optimized` y reconstruye Quarkus en cada contenedor nuevo: con dos CPU tardó más de cinco minutos en quedar sano, más que el plazo de su healthcheck. Al recrear `identidad` en el VPS, esperá ese tiempo.
+
+Para repetir la medición, levantá una VM dedicada con los recursos del VPS y apuntá el script a ella. No lo corras contra el VPS ni contra eltru.co.
+
+```sh
+colima start --profile capacidad --runtime docker --cpu 2 --memory 4 --disk 30
+docker context use colima-truco   # colima start cambia el contexto global
+DOCKER_CONTEXT=colima-capacidad CARGA_MODELOS="duel=duelo.json pairs-pie=pie.json" \
+  bash scripts/medir-capacidad.sh 200 10 humanos
+```
+
+El script levanta `compose.production.yaml` en el proyecto descartable `truco-capacidad`, sin el servicio de copias. Desactiva los [topes por cliente](#topes-por-cliente) con `0`, porque toda la carga sale de una sola IP y cada jugador simulado crea varias mesas. Las cifras de arriba se midieron antes de que existieran esos topes, que no cambian el costo de una mesa. Registra y activa los artefactos de `CARGA_MODELOS` con `policyctl.ts`, como en el VPS: consultá `juego.activaciones` del VPS para elegir los mismos. Sin ellos juega V1. Crea cuentas y sesiones de carga directamente en la base y corre `scripts/carga-mesas.mjs` en la Mac, fuera de la VM, por HTTPS y WSS a través de Caddy. El tercer argumento `computadoras` mide en cambio ensayos entre computadoras sin pausas, que nadie puede mirar. Ajustá los espectadores por mesa con `CARGA_ESPECTADORES` y el tiempo que piensa el jugador con `CARGA_PENSAR`. Al terminar escribe en una carpeta temporal las muestras de `docker stats`, la memoria de la VM, las inferencias y `resumen.md`, y borra el proyecto salvo con `CARGA_MANTENER=1`.
+
+`scripts/resumir-capacidad.mjs` considera que la carga aguanta si ningún contenedor se reinicia, la VM conserva al menos 10 % de memoria libre, los errores no pasan de 0,1 % de las operaciones, la jugada y el espectador tienen p95 de hasta 1 s, la espera de la computadora hasta 2 s y el respaldo de la inferencia no supera 1 %. Las latencias se juzgan en régimen estable, desde un minuto después de la rampa de altas. El resumen también da las jugadas por mesa y minuto: si bajan al sumar mesas, el servidor ya no da abasto aunque las latencias pasen. Los rechazos de las elecciones del jugador simulado, como una frase que llega tarde, se informan aparte y no cuentan como errores.
+
 ## Primera instalación
 
 1. En OVHcloud elegí **Distribution only → Ubuntu → 26.04 LTS**. Instalá Docker Engine y el complemento Compose desde el [repositorio oficial de Docker para Ubuntu](https://docs.docker.com/engine/install/ubuntu/). En el VPS, prepará un checkout de la versión que vas a publicar. Apuntá el registro A del dominio a su IPv4. Si publicás un AAAA, comprobá también la ruta IPv6. Abrí TCP 80 y 443, y reservá SSH para la administración. Caddy obtiene y renueva el certificado automáticamente. La API, PostgreSQL, Keycloak y el servicio de copias quedan en la red de Docker. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
@@ -158,11 +190,12 @@ La publicación de producción abre el salón a todas las cuentas autenticadas y
 La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto_create: false`). No consulta servicios externos: la IP del VPS es fija y el STUN que reciben los jugadores es el TURN del propio servidor. El servicio solo arranca con el perfil `voz`, así que una publicación de `main` sin esta configuración no lo levanta. [Diseño](superpowers/specs/2026-11-29-voz-propia-design.md)
 
 1. En el cortafuegos de OVHcloud, abrí TCP 7881, UDP 7882 y UDP 3478, además de TCP 80 y 443. La señalización entra por Caddy en `https://<dominio>/voz/rtc`. La API de administración de LiveKit no se publica.
-2. En `.env`, completá:
+2. En el VPS con [publicación automática](#publicación-automática-desde-main), completá `/etc/truco-oriental/production.env`. En una instalación manual, usá el `.env` del checkout:
    - `VOZ_NODE_IP` con la IPv4 pública del VPS;
    - `LIVEKIT_API_KEY` con un nombre corto, por ejemplo `truco-voz`;
    - `LIVEKIT_API_SECRET` con `openssl rand -hex 32`;
-   - `COMPOSE_PROFILES=voz`.
+   - `COMPOSE_PROFILES=voz`;
+   - `VOZ_PROPIA_HABILITADA=0`, hasta encenderla en el paso 6.
 
    Guardá la clave con los demás secretos, fuera del VPS.
 3. LiveKit recomienda un búfer de recepción UDP de 5 MB. Para fijarlo de forma persistente:
@@ -171,7 +204,7 @@ La voz integrada usa LiveKit en el servicio `voz`. Solo la API crea salas (`auto
    echo 'net.core.rmem_max=5000000' | sudo tee /etc/sysctl.d/90-livekit.conf && sudo sysctl --system
    ```
 
-4. Levantá el servicio con `dc up -d --wait` y revisá `dc logs voz`. Tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
+4. Con la publicación automática, la próxima publicación de `main` levanta `voz`, también con las copias pausadas. Cambiar el archivo no dispara una publicación. En una instalación manual, ejecutá `dc up -d --wait`. Revisá `sudo docker logs truco-produccion-voz-1`: tiene que aparecer `using explicit node IP` con la IP del VPS y `starting LiveKit server`, sin consultas a otros servidores STUN.
 5. Desde afuera, `curl -s -o /dev/null -w '%{http_code}\n' https://<dominio>/voz/rtc/validate` responde un 401 de LiveKit, no un 502 de Caddy.
 6. La mesa ofrece la voz propia recién con `VOZ_PROPIA_HABILITADA=1` y la API recreada. Para apagarla, volvé a `0` y recreá la API: la mesa deja de ofrecerla, pero las llamadas en curso siguen hasta que la gente sale. Para cortarlas en el momento, ejecutá también `dc stop voz`. Para retirar el servidor, sacá `voz` de `COMPOSE_PROFILES` y ejecutá `dc up -d --remove-orphans`.
 
@@ -179,7 +212,13 @@ En local, `docker compose --profile voz up -d voz` levanta el mismo servidor con
 
 ## Publicación automática desde main
 
-El VPS consulta el repositorio privado cada tres minutos. Para el último commit de `main`, #399 reconoce la corrida exitosa de **Verificar el sitio** (`check.yml`) por el evento `push` a `main`. Después de un squash, abrí la corrida de ese push y comprobá que el SHA coincide con el commit integrado. La corrida de `pull_request` corresponde a un commit de integración previo. La decisión de aprobación del PR se documenta por separado. [Verificación remota del PR](../CONTRIBUTING.md#verificación-remota-del-pr)
+El VPS consulta el repositorio cada tres minutos y publica la **versión**: la etiqueta anotada `vX.Y.Z` más alta cuyo commit está en `main`. Integrar en `main` no cambia producción hasta que se etiqueta una versión. Las versiones se comparan como números (`v1.10.0` va después de `v1.9.0`). El temporizador ignora las etiquetas livianas, las que no tienen la forma exacta `vX.Y.Z` y, con un error en el registro, una versión cuyo commit no está en `main`. Mientras `main` no tenga ninguna versión, producción sigue como está. [Cómo se corta una versión](../CONTRIBUTING.md#publicar-una-versión)
+
+`GET /api/version` informa la etiqueta en `etiqueta`, el commit, `main` como rama y la fecha del build. Por ser un lanzamiento, la web y la app no muestran el pie de versión.
+
+Para volver atrás, etiquetá el commit de la versión anterior con un número más alto y una línea que diga a qué vuelve, por ejemplo `v1.4.1` sobre el commit de `v1.4.0` cuando falla `v1.5.0`. Las etiquetas publicadas no se mueven ni se borran: así cada número identifica un único commit, `GET /api/version` nunca repite un número con otro código, y el temporizador sólo tiene que elegir la versión más alta. El VPS reconstruye las imágenes con la etiqueta nueva aunque el commit ya haya corrido. Antes de volver atrás después de una migración que el binario anterior no soporta, seguí [Actualizar la aplicación](#actualizar-la-aplicación).
+
+Para el commit de la versión, #399 reconoce la corrida exitosa de **Verificar el sitio** (`check.yml`) por el evento `push` a `main`. Después de un squash, abrí la corrida de ese push y comprobá que el SHA coincide con el commit integrado. La corrida de `pull_request` corresponde a un commit de integración previo. La decisión de aprobación del PR se documenta por separado. [Verificación remota del PR](../CONTRIBUTING.md#verificación-remota-del-pr)
 
 Durante una caída de GitHub Actions, el mantenedor puede publicar el estado `verificado-local` en `success` después de cumplir el [respaldo completo](verificacion-linux.md#caída-de-github-actions) sobre el SHA exacto del squash. Reservá ese estado para la revisión que se comprobó localmente. Desde el checkout limpio de esa revisión, registrá en el PR los comandos y sus resultados y comprobá de nuevo la punta de `main` antes de publicar el estado.
 
@@ -215,7 +254,7 @@ install -d -m 700 /etc/truco-oriental
 )
 ```
 
-Para recuperar una instalación que aún consulta el repositorio de forma anónima, instalá el ejecutor y la unidad desde la revisión verificada siguiendo los comandos de instalación de abajo. Iniciá `truco-deploy.service` y comprobá que el SHA en `current` coincida con el push aprobado de `main`.
+Para recuperar una instalación que aún consulta el repositorio de forma anónima, instalá el ejecutor y la unidad desde la revisión verificada siguiendo los comandos de instalación de abajo. Iniciá `truco-deploy.service` y comprobá que el SHA en `current` coincida con el commit de la versión más alta.
 
 En el VPS de El Truco, `/opt/truco-oriental/staged` señala la revisión preparada. Si falta el dominio o el destino de copias, se detiene ahí. Para el primer lanzamiento, completá esos datos en el archivo protegido y asegurate de que el repositorio restic esté inicializado. Podés pausar el temporizador mientras configurás DNS y copias. En una shell de administrador:
 
@@ -230,9 +269,9 @@ systemctl start truco-deploy.timer
 systemctl start truco-deploy.service
 ```
 
-Antes de actualizar una base existente, la tarea guarda una copia. Comprueba otra vez el SHA de `main` antes del cambio. Compose espera la salud de los servicios y la API comprueba por HTTPS la web y el emisor de identidad. Sólo entonces se actualiza `/opt/truco-oriental/current`. `previous` conserva la versión anterior. Si falla el arranque después de una migración, el servicio reintenta el mismo commit conservando la copia previa. Durante la intervención, algunos contenedores pueden estar ya en la nueva versión. Para recuperar datos, seguí el procedimiento de restauración en volúmenes nuevos.
+Antes de actualizar una base existente, la tarea guarda una copia. Comprueba otra vez la versión antes del cambio. Compose espera la salud de los servicios y la API comprueba por HTTPS la web y el emisor de identidad. Sólo entonces se actualiza `/opt/truco-oriental/current`. `previous` conserva la versión anterior. `/var/lib/truco-deploy/version` registra la etiqueta y el commit que corren. Si falla el arranque después de una migración, el servicio reintenta la misma versión conservando la copia previa. Durante la intervención, algunos contenedores pueden estar ya en la nueva versión. Para recuperar datos, seguí el procedimiento de restauración en volúmenes nuevos.
 
-Consultá el próximo intento con `systemctl list-timers truco-deploy.timer` y su registro con `journalctl -u truco-deploy.service -n 80`. Para mantenimiento, pará el temporizador y esperá que termine cualquier ejecución en curso antes de actualizar manualmente. Para corregir una publicación, integrá la corrección o reversión mediante PR a `main`, o publicá una rama con [`npm run vps`](#publicar-una-rama-desde-la-mac).
+Consultá el próximo intento con `systemctl list-timers truco-deploy.timer` y su registro con `journalctl -u truco-deploy.service -n 80`. Para mantenimiento, pará el temporizador y esperá que termine cualquier ejecución en curso antes de actualizar manualmente. Para corregir una publicación, volvé a la versión anterior como se explica arriba, o integrá la corrección mediante PR a `main` y cortá una versión nueva. Para probar una rama antes, publicala con [`npm run vps`](#publicar-una-rama-desde-la-mac).
 
 En una máquina nueva, además de Docker con Compose, se usan Git, Python 3, GNU tar, flock y systemd. Partiendo del checkout verificado, instalá el ejecutor y activá el temporizador como administrador:
 
@@ -300,19 +339,19 @@ La construcción también graba la rama, la fecha y, si el commit tiene una etiq
    o pasalo en cada ejecución con `TRUCO_VPS=root@<host>`. `TRUCO_VPS_SSH` agrega opciones de `ssh`, por ejemplo `-p 2222`. Si la cuenta tiene `sudo` sin contraseña pero no está en el grupo `docker`, como `ubuntu` en las imágenes de OVH, `TRUCO_VPS_SUDO=1` corre cada orden remota con `sudo`.
 3. El VPS ya tiene `/etc/truco-oriental/production.env` de la [publicación automática](#publicación-automática-desde-main).
 
-### Qué queda en el VPS y cómo vuelve main
+### Qué queda en el VPS y cómo vuelve la versión
 
-Los archivos que Compose monta (`compose.production.yaml`, `infra/despliegue/imagenes.yaml` e `infra/produccion/`) quedan en `/opt/truco-oriental/manuales/<etiqueta>`. Se conservan las dos versiones manuales más recientes y sus imágenes. `/var/lib/truco-deploy/manual` guarda el commit de `main` que había al publicar y la etiqueta manual. Mientras `main` siga en ese commit, el temporizador deja la versión manual. Después del siguiente merge publica `main`, borra la marca y vuelve a la operación normal.
+Los archivos que Compose monta (`compose.production.yaml`, `infra/despliegue/imagenes.yaml` e `infra/produccion/`) quedan en `/opt/truco-oriental/manuales/<etiqueta>`. Se conservan las dos versiones manuales más recientes y sus imágenes. `/var/lib/truco-deploy/manual` guarda la versión `vX.Y.Z` más alta que había al publicar (`sin-version` si no había) y la etiqueta manual. Mientras no haya otra versión, el temporizador deja la publicación manual. Cuando se etiqueta una versión nueva, la publica, borra la marca y vuelve a la operación normal. Un merge a `main` sin etiqueta no la reemplaza.
 
-Para volver a `main` sin esperar un merge, ejecutá `npm run vps -- main`, o en el VPS como administrador:
+Para volver a la versión publicada sin esperar otra, en el VPS como administrador:
 
 ```sh
 rm /var/lib/truco-deploy/manual
 systemctl start truco-deploy.service
 ```
 
-Si `main` ya estaba publicado antes de la versión manual, `current` sigue apuntando a ese commit y el servicio no lo reconstruye: en ese caso usá `npm run vps -- main`.
+`npm run vps` borra `/var/lib/truco-deploy/version`, así que el servicio vuelve a arrancar la versión aunque `current` ya apunte a su commit.
 
 ### Ensayo local
 
-`bash scripts/vps-ensayo.sh` prueba el comando sin el VPS. Levanta un contenedor con sshd que usa el Docker local como si fuera el del servidor, publica el árbol completo con las copias pausadas y después sólo la web. Comprueba las etiquetas de las imágenes, que la API no se reinicie al publicar la web, la marca para el temporizador, la respuesta HTTPS de Caddy y la rama y el commit de `GET /api/version`. Al final reinicia los datos: sin el host exacto no borra nada, y con él deja la base vacía, con todas las migraciones y el esquema de identidad. Al terminar borra el proyecto, los volúmenes y las imágenes del ensayo. Las rutas del servidor se pueden cambiar con `TRUCO_VPS_RAIZ`, `TRUCO_VPS_ESTADO`, `TRUCO_VPS_ENV` y `TRUCO_VPS_PROYECTO`; en el VPS real no hace falta.
+`bash scripts/vps-ensayo.sh` prueba el comando sin el VPS. Levanta un contenedor con sshd que usa el Docker local como si fuera el del servidor, publica el árbol completo con las copias pausadas y después sólo la web. Comprueba las etiquetas de las imágenes, que la API no se reinicie al publicar la web, la marca con la versión desplazada para el temporizador, la respuesta HTTPS de Caddy y la rama y el commit de `GET /api/version`. Al final reinicia los datos: sin el host exacto no borra nada, y con él deja la base vacía, con todas las migraciones y el esquema de identidad. Al terminar borra el proyecto, los volúmenes y las imágenes del ensayo. Las rutas del servidor se pueden cambiar con `TRUCO_VPS_RAIZ`, `TRUCO_VPS_ESTADO`, `TRUCO_VPS_ENV` y `TRUCO_VPS_PROYECTO`; en el VPS real no hace falta.

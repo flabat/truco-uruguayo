@@ -1,11 +1,14 @@
 import type { Pool, PoolClient } from "pg";
 import { marcadorOnline } from "@eltruco/motor/mesa-online.ts";
+import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
+import { claveDeMesa } from "@eltruco/cliente/modelos.ts";
+import { consultaContraModelos, resumirContraModelos, type ChicoContraModelo } from "./contra-modelos.ts";
 import { ErrorPeticion } from "./http.ts";
 import { formatoMesa } from "./mesas.ts";
 import { restaurarTercetosDB, type RegistroTercetos } from "./partidas-tercetos.ts";
 import { restaurar } from "./turnos.ts";
 
-type Recurso = "vivo" | "historial" | "jugadores";
+type Recurso = "vivo" | "historial" | "jugadores" | "modelos";
 type Conexiones = ReadonlyMap<string, ReadonlySet<string>>;
 type Puntos = [number, number];
 const porPagina = 25;
@@ -213,6 +216,16 @@ async function leerMesasGestion(db: PoolClient, pool: Pool, vivo: boolean, param
   return {...contadores,...paginaMesas};
 }
 
+async function leerContraModelos(db: PoolClient, params: URLSearchParams) {
+  const desde = fechaUTC(params.get("desde"));
+  const hasta = fechaUTC(params.get("hasta"));
+  if (desde && hasta && desde>hasta) throw new ErrorPeticion(400, "El intervalo de fechas es inválido.");
+  const {rows} = await db.query<Omit<ChicoContraModelo, "formato"> & {versionSenas: string | null}>(consultaContraModelos, [desde, hasta]);
+  const chicos = rows.map(({versionSenas, ...chico}) => ({...chico,
+    formato: claveDeMesa(formatoMesa(chico.modo, versionSenas), versionSenas === versionSenasPie)}));
+  return {desde, hasta, ...resumirContraModelos(chicos)};
+}
+
 export async function leerGestion(pool: Pool, recurso: Recurso, params: URLSearchParams, conexiones: Conexiones) {
   const pagina = Number(params.get("pagina") ?? "1");
   if (!Number.isSafeInteger(pagina) || pagina < 1 || !Number.isSafeInteger(pagina * porPagina)) {
@@ -224,7 +237,8 @@ export async function leerGestion(pool: Pool, recurso: Recurso, params: URLSearc
   try {
     // El cierre, el tanteador, los equipos y la paginación corresponden a un solo instante.
     await db.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const resultado = recurso === "jugadores"
+    const resultado = recurso === "modelos" ? await leerContraModelos(db, params)
+      : recurso === "jugadores"
       ? await leerJugadores(db, pool, params, q, conexiones, pagina)
       : await leerMesasGestion(db, pool, recurso === "vivo", params, q, conexiones, pagina);
     await db.query("COMMIT");
