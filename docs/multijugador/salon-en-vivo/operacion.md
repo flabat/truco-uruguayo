@@ -18,7 +18,7 @@ La meta regula partidas simultáneas. PostgreSQL permite **un solo paso de exhib
 
 1. Para una instalación nueva, prepará el dominio, las copias y el archivo protegido de entorno según la guía del VPS. En una instalación existente, revisá los cinco ajustes en `/etc/truco-oriental/production.env` antes de la publicación. Un `0` explícito de una versión anterior tiene precedencia sobre el nuevo valor predeterminado. Conservá los ajustes que correspondan a una pausa intencional. Para habilitar el funcionamiento normal usá los valores de la tabla. [Instalación y publicación automática](../../produccion.md)
 2. La voz necesita `DISCORD_GUILD_ID`, `DISCORD_CATEGORY_ID` y un token de bot válido en `DISCORD_BOT_TOKEN` o en el archivo que indica `DISCORD_BOT_TOKEN_FILE` dentro del contenedor. Verificá el acceso del bot a la categoría Mesas. Los enlaces se crean a pedido desde cada mesa. [Operación de Discord](../discord/README.md)
-3. Tras integrar la versión, esperá el workflow **Verificar el sitio** del evento **push** de `main` para el SHA exacto. El temporizador del VPS consulta cada tres minutos. También podés iniciar la comprobación desde el VPS fuera de una sesión de mantenimiento. El enlace `current` pasa a la nueva revisión después de la comprobación de salud.
+3. Tras integrar el cambio, esperá el workflow **Verificar el sitio** del evento **push** de `main` para el SHA exacto y [cortá una versión](../../../CONTRIBUTING.md#publicar-una-versión) sobre ese commit. El temporizador del VPS consulta cada tres minutos. También podés iniciar la comprobación desde el VPS fuera de una sesión de mantenimiento. El enlace `current` pasa a la nueva revisión después de la comprobación de salud.
 
 ```sh
 systemctl start truco-deploy.service

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Publicación desde main. systemd serializa ejecuciones y conserva su registro.
+"""Publicación de versiones de main. systemd serializa ejecuciones y conserva su registro.
 
+Producción sigue la etiqueta anotada vX.Y.Z más alta cuyo commit está en main. Un merge sin
+etiqueta no cambia nada. Volver atrás es etiquetar el commit anterior con una versión más alta.
 `npm run vps` (scripts/vps.py) publica otras ramas y comparte el candado y el archivo STATE/manual."""
 import base64
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -21,13 +24,19 @@ STATE = Path("/var/lib/truco-deploy")
 CONFIG = Path("/etc/truco-oriental/production.env")
 PROJECT = "truco-produccion"
 SHA = re.compile(r"[0-9a-f]{40}")
+# Sólo etiquetas anotadas (su mensaje es la línea de cambios): ls-remote las lista con «^{}».
+VERSION = re.compile(r"refs/tags/(v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))\^\{\}")
 # Estado de commit que publica quien verificó localmente (CHECK_STACK=1 npm run check).
 LOCAL_CHECK = "verificado-local"
-# En production.env, "1" publica main sin esperar verificación (el VPS es un entorno de desarrollo).
+# En production.env, "1" publica la versión sin esperar verificación (el VPS es un entorno de desarrollo).
 SKIP_GATE = "DESPLIEGUE_SIN_VERIFICAR"
-# STATE/manual lo escribe `npm run vps`: "<main desplazado> <versión manual>". El
-# temporizador no reemplaza esa versión hasta que main avance.
+# STATE/manual lo escribe `npm run vps`: "<versión desplazada> <publicación manual>". El
+# temporizador no reemplaza esa publicación hasta que haya otra versión.
 MANUAL = "manual"
+# STATE/version: "<etiqueta> <commit>" de lo que corre. `npm run vps` la borra.
+APPLIED = "version"
+# STATE/preparada: "<etiqueta> <commit>" de las imágenes de `staged`.
+PREPARED = "preparada"
 # systemd ejecuta estas copias, instaladas a mano (docs/produccion.md), y no las de la versión publicada.
 INSTALLED = {
     "infra/despliegue/desplegar.py": Path("/usr/local/lib/truco-oriental/desplegar.py"),
@@ -60,12 +69,48 @@ def github_git(*args, **kwargs):
                "-c", "http.followRedirects=false", "-c", "credential.helper=", *args, env=env, **kwargs)
 
 
-def main_head():
-    value = github_git("ls-remote", "--exit-code", REMOTE, "refs/heads/main",
-                capture_output=True).stdout.split()
-    if len(value) != 2 or value[1] != "refs/heads/main" or not SHA.fullmatch(value[0]):
+def latest_version(listing):
+    """(etiqueta, commit) de la versión anotada más alta en una salida de `git ls-remote`, o None."""
+    versions = {}
+    for line in listing.splitlines():
+        parts = line.split()
+        match = len(parts) == 2 and SHA.fullmatch(parts[0]) and VERSION.fullmatch(parts[1])
+        if match:
+            versions[match.group(1)] = (tuple(map(int, match.group(2, 3, 4))), parts[0])
+    if not versions:
+        return None
+    tag = max(versions, key=lambda name: versions[name][0])
+    return tag, versions[tag][1]
+
+
+def published_version():
+    """La versión que corresponde a producción: (etiqueta, commit), o None si todavía no hay."""
+    listing = github_git("ls-remote", REMOTE, "refs/heads/main", "refs/tags/v*", capture_output=True).stdout
+    heads = [line.split() for line in listing.splitlines() if line.endswith("\trefs/heads/main")]
+    if len(heads) != 1 or len(heads[0]) != 2 or not SHA.fullmatch(heads[0][0]):
         raise ValueError("Respuesta inesperada para main")
-    return value[0]
+    version = latest_version(listing)
+    if version is None:
+        return None
+    tag, sha = version
+    # «ahead» o «identical»: el commit etiquetado es antecesor de main (o main mismo).
+    status = github_api(f"compare/{sha}...{heads[0][0]}?per_page=1")["status"]
+    if status not in ("ahead", "identical"):
+        raise ValueError(f"{tag} apunta a {sha}, que no está en main ({status}); producción sigue igual")
+    return version
+
+
+def read_state(name):
+    try:
+        return (STATE / name).read_text().strip()
+    except FileNotFoundError:
+        return None
+
+
+def write_state(name, text):
+    tmp = STATE / (name + ".next")
+    tmp.write_text(text + "\n")
+    tmp.replace(STATE / name)
 
 
 def github_api(path):
@@ -120,18 +165,25 @@ def verified(sha):
     return locally_verified(sha) or workflow_verified(sha)
 
 
-def manual_release(sha):
-    """Versión publicada con `npm run vps` mientras main siga en el commit que desplazó."""
+def manual_release(tag):
+    """Publicación de `npm run vps` mientras la versión que desplazó siga siendo la más alta."""
     try:
         displaced, release = (STATE / MANUAL).read_text().split()
     except (FileNotFoundError, ValueError):
         return None
-    return release if displaced == sha else None
+    return release if displaced == tag else None
 
 
-def compose(sha, *command, build_only=False, without_backup=False, **kwargs):
+def build_date():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def compose(sha, *command, build_only=False, without_backup=False, tag=None, **kwargs):
     directory = RELEASES / sha
     env = dict(os.environ, TRUCO_RELEASE=sha)
+    if tag:
+        # Lo que publica GET /api/version (paquetes/cliente/src/version.ts).
+        env.update(TRUCO_ETIQUETA=tag, TRUCO_RAMA="main", TRUCO_FECHA=build_date(), TRUCO_SUCIO="0")
     if build_only:
         env.update(SITE_HOST="staging.invalid", RESTIC_REPOSITORY="rest:https://backup.invalid/", RESTIC_PASSWORD="unused")
     elif without_backup:
@@ -150,14 +202,14 @@ def point(name, directory):
     tmp.replace(ROOT / name)
 
 
-def stage(sha):
+def stage(tag, sha):
     directory = RELEASES / sha
     if not directory.exists():
         cache = STATE / "repo.git"
         run("git", "init", "--bare", "-q", cache)
         git = ["git", "--git-dir", cache]
-        github_git("--git-dir", cache, "fetch", "--quiet", "--no-tags", "--depth=1", REMOTE, "refs/heads/main")
-        if run(*git, "rev-parse", "FETCH_HEAD", capture_output=True).stdout.strip() != sha:
+        github_git("--git-dir", cache, "fetch", "--quiet", "--no-tags", "--depth=1", REMOTE, f"refs/tags/{tag}")
+        if run(*git, "rev-parse", "FETCH_HEAD^{commit}", capture_output=True).stdout.strip() != sha:
             return False
         with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
             archive = Path(tmp) / "main.tar"
@@ -166,12 +218,14 @@ def stage(sha):
             tree.mkdir()
             run("tar", "-xf", archive, "-C", tree)
             tree.rename(directory)
-    if (ROOT / "staged").resolve() != directory:
-        compose(sha, "build", build_only=True)
+    # Otra etiqueta sobre el mismo commit también se reconstruye: la API graba su etiqueta.
+    if (ROOT / "staged").resolve() != directory or read_state(PREPARED) != f"{tag} {sha}":
+        compose(sha, "build", build_only=True, tag=tag)
         # Sin lista, Compose baja las imágenes ajenas de los servicios habilitados: PostgreSQL y,
         # con COMPOSE_PROFILES=voz, LiveKit. Así una descarga lenta no demora el cambio de versión.
         compose(sha, "pull", "--ignore-buildable", build_only=True)
         point("staged", directory)
+        write_state(PREPARED, f"{tag} {sha}")
     return True
 
 
@@ -226,40 +280,44 @@ def cleanup():
 
 def deploy():
     RELEASES.mkdir(parents=True, exist_ok=True)
-    sha = main_head()
+    version = published_version()
+    if version is None:
+        print("main no tiene ninguna versión vX.Y.Z anotada; producción sigue igual", flush=True)
+        return
+    tag, sha = version
+    label = f"{tag} {sha}"
     directory = RELEASES / sha
     current = (ROOT / "current").resolve()
     pending = STATE / "pendiente"
     paused = CONFIG.with_name("copias-pausadas").is_file()
     applied_pause = STATE / "copias-pausadas"
-    manual = manual_release(sha)
+    manual = manual_release(tag)
     if manual and not pending.exists():
-        print(f"Versión manual {manual} activa; main {sha} se publica después del próximo cambio", flush=True)
+        print(f"Publicación manual {manual} activa; se reemplaza con la próxima versión después de {tag}", flush=True)
         return
-    if current == directory and not pending.exists() and paused == applied_pause.exists():
+    if (current == directory and read_state(APPLIED) == label and not pending.exists()
+            and paused == applied_pause.exists()):
         return
     if not verified(sha):
-        print(f"Esperando verificación de main {sha} ({LOCAL_CHECK} o check.yml)", flush=True)
+        print(f"Esperando verificación de {tag} ({sha}): {LOCAL_CHECK} o check.yml en main", flush=True)
         return
-    if not stage(sha):
+    if not stage(tag, sha):
         return
     if not configured(sha, paused):
         print(f"Preparado {sha}; falta el dominio o el destino de copias.", flush=True)
         if not pending.exists():
             cleanup()
         return
-    if main_head() != sha:
+    if published_version() != version:
         return
-    target = sha + (" sin-copias" if paused else "")
+    target = label + (" sin-copias" if paused else "")
     if not pending.is_file() or pending.read_text().strip() != target:
         if not paused:
             prepare_data(sha)
-        if main_head() != sha:
+        if published_version() != version:
             return
         # No sustituir la copia previa si up falla tras aplicar una migración.
-        tmp = STATE / "pendiente.next"
-        tmp.write_text(target + "\n")
-        tmp.replace(pending)
+        write_state(pending.name, target)
     services = ()
     if paused:
         print("Publicando con copias pausadas por el operador", flush=True)
@@ -276,6 +334,7 @@ def deploy():
     if current.is_dir() and current != directory:
         point("previous", current)
     point("current", directory)
+    write_state(APPLIED, label)
     if paused:
         applied_pause.touch()
     else:
@@ -283,7 +342,7 @@ def deploy():
     pending.unlink(missing_ok=True)
     (STATE / MANUAL).unlink(missing_ok=True)
     cleanup()
-    print(f"Publicado main {sha}", flush=True)
+    print(f"Publicada {tag} ({sha})", flush=True)
 
 
 def contents(path):
