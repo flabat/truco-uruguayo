@@ -37,6 +37,17 @@ MANUAL = "manual"
 APPLIED = "version"
 # STATE/preparada: "<etiqueta> <commit>" de las imágenes de `staged`.
 PREPARED = "preparada"
+# systemd ejecuta estas copias, instaladas a mano (docs/produccion.md), y no las de la versión publicada.
+INSTALLED = {
+    "infra/despliegue/desplegar.py": Path("/usr/local/lib/truco-oriental/desplegar.py"),
+    "infra/despliegue/truco-deploy.service": Path("/etc/systemd/system/truco-deploy.service"),
+    "infra/despliegue/truco-deploy.timer": Path("/etc/systemd/system/truco-deploy.timer"),
+}
+REINSTALL = (
+    "install -Dm755 infra/despliegue/desplegar.py /usr/local/lib/truco-oriental/desplegar.py",
+    "install -m644 infra/despliegue/truco-deploy.service infra/despliegue/truco-deploy.timer /etc/systemd/system/",
+    "systemctl daemon-reload",
+)
 
 
 def run(*args, **kwargs):
@@ -334,5 +345,40 @@ def deploy():
     print(f"Publicada {tag} ({sha})", flush=True)
 
 
+def contents(path):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def outdated_installation():
+    """Copias instaladas que difieren de las de la versión publicada en current."""
+    release = (ROOT / "current").resolve()
+    if not release.is_dir():
+        return []
+    return [installed for source, installed in INSTALLED.items()
+            if contents(installed) != contents(release / source)]
+
+
+def warn_outdated_installation():
+    # No se reemplaza solo: un ejecutor roto ya no podría publicar su corrección. Avisa en cada
+    # ejecución hasta que alguien reinstale. "<4>" es la prioridad warning para journald (sd-daemon(3)).
+    outdated = outdated_installation()
+    if outdated:
+        release = (ROOT / "current").resolve().name
+        print(f"<4>Aviso: estas copias instaladas no coinciden con la versión publicada {release}: "
+              f"{', '.join(map(str, outdated))}. systemd las sigue usando hasta que se reinstalen.", flush=True)
+        print(f"<4>Para reinstalar, como administrador: cd {ROOT / 'current'} && {' && '.join(REINSTALL)}",
+              flush=True)
+
+
+def main():
+    try:
+        deploy()
+    finally:
+        warn_outdated_installation()
+
+
 if __name__ == "__main__":
-    deploy()
+    main()
