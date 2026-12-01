@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import type { Rect } from "@eltruco/mesa-geometria";
@@ -109,9 +109,11 @@ function Tanteador({ partes, texto, eventos, liviano, escala }: {
   return <Fila partes={partes} escala={escala} eventos={eventos} duracion={movimiento(liviano).contador.duracion} />;
 }
 
-export function Barra({ rect, tanteador, conectada, abrirMas, eventos, liviano = false }: {
+export function Barra({ rect, tanteador, conectada, abrirMas, eventos, liviano = false, microfono }: {
   rect: Rect; tanteador: MesaVisible["tanteador"]; conectada: boolean; abrirMas?: () => void;
   eventos?: EventosDeMesa; liviano?: boolean;
+  /** El botón del micrófono de la voz propia, a la izquierda de ☰. */
+  microfono?: ReactNode;
 }) {
   const [ancho, medirAncho] = useState(0);
   const [red, medirRed] = useState(0);
@@ -141,6 +143,7 @@ export function Barra({ rect, tanteador, conectada, abrirMas, eventos, liviano =
           </View>
         )}
       </View>
+      {microfono}
       {abrirMas ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Más" onPress={abrirMas} hitSlop={8} style={estilos.menu}>
           <Text style={estilos.icono}>☰</Text>
@@ -151,7 +154,7 @@ export function Barra({ rect, tanteador, conectada, abrirMas, eventos, liviano =
 }
 
 const estilos = StyleSheet.create({
-  barra: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingTop: 4 },
+  barra: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between", paddingHorizontal: 12, paddingTop: 4 },
   // Ocupa todo el ancho libre para medirlo; las píldoras quedan a la izquierda.
   pildoras: { alignItems: "center", flex: 1, flexDirection: "row", gap: separacion },
   pildora: { backgroundColor: mesaColores.sombra, borderRadius: 999, flexShrink: 1, paddingHorizontal: 12, paddingVertical: 5 },
