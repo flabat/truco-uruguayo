@@ -42,7 +42,7 @@ async function ingresar(page, usuario) {
 }
 
 async function comprobarAcceso(page, estado) {
-  for (const vista of ["vivo", "jugadores", "historial", "funciones/tercetos"]) {
+  for (const vista of ["vivo", "jugadores", "historial", "modelos", "funciones/tercetos"]) {
     const res = await page.request.get(gestion + vista);
     assert.equal(res.status(), estado, vista);
     assert.match(res.headers()["cache-control"] ?? "", /no-store/);
@@ -143,6 +143,37 @@ async function probarFunciones(ana, bruno, id) {
   await configurar(ana, {version: cerrado.version, audiencia: "todos", jugadores: []});
   assert.equal((await leer(bruno, invitacion)).sentada, false);
   assert.equal((await enviar(bruno, invitacion + "/unirse", {})).miAsiento, 1);
+}
+
+// Personas contra modelos (#527): cuenta el chico de una persona contra la computadora desde el lado de la persona
+// y descarta la mesa con personas en los dos equipos; las mesas abandonadas o cedidas no llegan al resumen.
+async function probarContraModelos(ana, bruno, persona) {
+  const ruta = gestion + "modelos";
+  const fila = (datos) => datos.resultados.find(r => r.politica === "incumbent-online-v1" && r.formato === "duel");
+  const antes = await leer(ana, ruta);
+  const previa = fila(antes) ?? { chicos: 0, ganados: 0, perdidos: 0, soloPersonas: { chicos: 0 } };
+  const contra = await enviar(ana, "/api/mesas", { modo: "1v1", meta: 2 }, 201);
+  await enviar(ana, "/api/mesas/" + contra.id + "/computadoras", { asiento: 1 });
+  const final = await terminarChico([ana], contra);
+  const mixta = await preparar(ana, bruno, "2v2", 2);
+  await terminarChico([ana, bruno], mixta);
+  const despues = await leer(ana, ruta);
+  const duelo = fila(despues);
+  assert.equal(duelo?.modelo, "Clásico · D0.0");
+  assert.equal(duelo.activo, false);
+  assert.equal(duelo.modo, "1v1");
+  assert.equal(duelo.chicos, previa.chicos + 1);
+  assert.equal(duelo.ganados, previa.ganados + Number(final.ganadorPartida === 0));
+  assert.equal(duelo.perdidos, previa.perdidos + Number(final.ganadorPartida === 1));
+  assert.equal(duelo.soloPersonas.chicos, previa.soloPersonas.chicos + 1);
+  assert.ok(duelo.personas >= 1);
+  assert.equal(despues.descartadas, antes.descartadas + 1, "personas en los dos equipos no miden al modelo");
+  assert.ok(!JSON.stringify(despues).includes(persona.id), "el resumen no lista jugadores");
+  const dia = new Date().toISOString().slice(0, 10);
+  const manana = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual((await leer(ana, ruta + "?desde=" + manana)).resultados, []);
+  assert.equal(fila(await leer(ana, ruta + "?desde=" + dia + "&hasta=" + manana))?.chicos >= 1, true);
+  assert.equal((await ana.request.get(ruta + "?desde=" + manana + "&hasta=" + dia)).status(), 400);
 }
 
 try {
@@ -250,8 +281,9 @@ try {
   assert.equal(anaCedida.ganadas, deAna.ganadas);
   assert.equal(brunoSigue.terminadas, deBruno.terminadas);
   assert.equal(brunoSigue.ganadas, deBruno.ganadas);
+  await probarContraModelos(ana, bruno, personas[0]);
   await expect(ana.getByRole("navigation", { name: "Secciones del panel" })).toBeVisible();
-  console.log("Gestión verificada con Keycloak, sesiones duplicadas, mesa sin repartir y chicos parciales, terminados y antiguos.");
+  console.log("Gestión verificada con Keycloak, sesiones duplicadas, mesa sin repartir, chicos parciales, terminados y antiguos y personas contra modelos.");
 } finally {
   await browser.close();
 }

@@ -83,10 +83,12 @@ class PlanTest(unittest.TestCase):
         git(self.origin, "checkout", "-q", "main")
         subprocess.run(["git", "clone", "-q", self.origin, self.repo], check=True)
         self.main = git(self.origin, "rev-parse", "main")
+        git(self.origin, "-c", "user.name=CI", "-c", "user.email=ci@example.test",
+            "tag", "-a", "v1.0.0", "-m", "v1.0.0: prueba")
 
     def test_clean_and_dirty_tree(self):
         plan = v.plan(v.parse([]), self.repo, {})
-        self.assertEqual((plan.sha, plan.release, plan.main), (self.main, self.main, self.main))
+        self.assertEqual((plan.sha, plan.release, plan.publicada), (self.main, self.main, "v1.0.0"))
         self.assertEqual(plan.services, v.SERVICES)
         (self.repo / "nuevo").write_text("sin commit")
         self.assertEqual(v.plan(v.parse(["."]), self.repo, {}).release, self.main + "-sucio")
@@ -96,7 +98,7 @@ class PlanTest(unittest.TestCase):
         plan = v.plan(v.parse(["web", "rama"]), self.repo, {"TRUCO_VPS_PROYECTO": "ensayo"})
         self.assertEqual(plan.sha, git(self.origin, "rev-parse", "rama"))
         self.assertEqual(plan.release, plan.sha)
-        self.assertEqual(plan.main, self.main)
+        self.assertEqual(plan.publicada, "v1.0.0")
         self.assertEqual(plan.services, ("web",))
         self.assertEqual(plan.remote.project, "ensayo")
 
@@ -106,6 +108,10 @@ class PlanTest(unittest.TestCase):
         git(self.repo, "checkout", "-q", "main")
         self.assertEqual(v.plan(v.parse(["solo-local"]), self.repo, {}).sha, git(self.repo, "rev-parse", "solo-local"))
 
+    def test_without_versions_marks_none(self):
+        git(self.origin, "tag", "-d", "v1.0.0")
+        self.assertEqual(v.plan(v.parse([]), self.repo, {}).publicada, "sin-version")
+
     def test_unknown_branch_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             v.plan(v.parse(["no-existe"]), self.repo, {})
@@ -113,23 +119,25 @@ class PlanTest(unittest.TestCase):
 
 class RemoteTest(unittest.TestCase):
     sha = "a" * 40
-    main = "b" * 40
+    publicada = "v1.2.3"
 
     def script(self, services):
-        plan = v.Plan(ref=None, sha=self.sha, release=self.sha + "-sucio", services=services, main=self.main)
+        plan = v.Plan(ref=None, sha=self.sha, release=self.sha + "-sucio", services=services, publicada=self.publicada)
         text = v.remote_script(plan)
         subprocess.run(["sh", "-n"], input=text, text=True, check=True)
         return text
 
-    def test_full_release_marks_main_and_starts_everything(self):
+    def test_full_release_marks_the_version_and_starts_everything(self):
         text = self.script(v.SERVICES)
         self.assertIn(f"TRUCO_RELEASE=\"$release\"", text)
         self.assertIn(f"release={self.sha}-sucio", text)
         self.assertIn("exec 9>/var/lib/truco-deploy/lock\nflock -w 900 9", text)
-        self.assertIn(f"printf '%s %s\\n' {self.main} \"$release\" > /var/lib/truco-deploy/manual.next", text)
+        self.assertIn(f"printf '%s %s\\n' {self.publicada} \"$release\" > /var/lib/truco-deploy/manual.next", text)
+        self.assertIn("rm -f /var/lib/truco-deploy/version", text)
         self.assertIn("for service in ; do", text)
         self.assertIn("dc run --rm --no-deps -T backup guardar", text)
-        self.assertIn("dc up -d --no-build db identidad api web\n  esperar db identidad api web", text)
+        self.assertIn("servicios=$(dc config --services | grep -vx backup)\n"
+                      "  dc up -d --no-build $servicios\n  esperar $servicios", text)
         self.assertIn("dc up -d --no-build\n  esperar $(dc config --services)", text)
 
     def test_web_only_retags_other_services(self):
@@ -140,7 +148,7 @@ class RemoteTest(unittest.TestCase):
         self.assertLess(text.index("export RESTIC_REPOSITORY=/dev/null"), text.index("dc ps -a -q"))
 
     def test_deploy_sends_images_files_and_script(self):
-        plan = v.Plan(ref="rama", sha=self.sha, release=self.sha, main=self.main)
+        plan = v.Plan(ref="rama", sha=self.sha, release=self.sha, publicada=self.publicada)
         with tempfile.TemporaryDirectory() as repo, patch.object(v, "platform", return_value="linux/amd64"), \
                 patch.object(v, "compose_build") as build, patch.object(v, "pipe") as pipe, \
                 patch.object(v, "run") as run, patch("builtins.print"):
