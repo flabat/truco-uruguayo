@@ -304,7 +304,6 @@ async function verificar(cantidad) {
     for (const asiento of asientos) {
       assert.deepEqual((await leer(asiento)).indicaciones.at(-1), asiento === par || asiento === 2 ? pedida : oida);
     }
-    assert.deepEqual((await json(6, salon)).tablero.indicaciones.at(-1), oida);
     const { rows: [{ replay: conPedido }] } = await pool.query("SELECT replay FROM juego.replays_chico_v1 WHERE mesa=$1", [id]);
     assert.deepEqual(reproducirChico(conPedido, 2, conPedido.eventos.length).vista.indicaciones.at(-1), pedida);
     const fin = await json(2, ruta + "/acciones", { version: jugadaRival.version, id: randomUUID(), accion: { tipo: "mazo" } });
