@@ -193,25 +193,37 @@ async function probarMesaConVoz() {
 
 /**
  * Juega en la mesa de Eva hasta que una carta propia queda en la mano jugada. Mientras se presenta la jugada de la
- * computadora la app rechaza el toque aunque la API ya la ofrezca: se reintenta hasta que la versión cambia.
+ * computadora la app rechaza el toque aunque la API ya la ofrezca: se reintenta hasta que la versión cambia. Si la mano
+ * termina sin una carta de Eva (un «No quiero» al truco, la computadora al mazo), reparte otra y cuenta desde que se ve.
  */
 async function jugarUnaCarta(p, id) {
+  const leer = () => api(p, `/api/mesas/${id}/partida`);
   const propias = vista => vista.acciones.filter(a => a.tipo === "carta" && a.asiento === vista.asiento).length;
-  const inicial = propias((await api(p, `/api/mesas/${id}/partida`)).vista);
+  let { vista } = await leer();
+  // Cartas de Eva en la mano en curso al empezar; null mientras se ve una mano terminada.
+  let inicial = vista.resultado ? null : propias(vista);
   for (let intento = 0; intento < 120; intento++) {
-    const { version, vista } = await api(p, `/api/mesas/${id}/partida`);
-    if (propias(vista) > inicial) return;
-    const respuesta = ["no-quiero", "paso-flor", "flor"].find(t => vista.legales.includes(t));
-    const control = vista.legales.includes("carta") ? cartasEnMano(p).first() : respuesta ? boton(p, canto[respuesta]) : null;
+    const leida = await leer();
+    vista = leida.vista;
+    if (inicial !== null && propias(vista) > inicial) return;
+    let control = null;
+    if (vista.resultado) {
+      inicial = null;
+      control = boton(p, "Repartir otra mano");
+    } else {
+      inicial ??= propias(vista);
+      const respuesta = ["no-quiero", "paso-flor", "flor"].find(t => vista.legales.includes(t));
+      control = vista.legales.includes("carta") ? cartasEnMano(p).first() : respuesta ? boton(p, canto[respuesta]) : null;
+    }
     if (!control) {
       await p.waitForTimeout(500);
       continue;
     }
     await control.click({ timeout: 3_000 }).catch(() => {});
-    await expect.poll(async () => (await api(p, `/api/mesas/${id}/partida`)).version, { timeout: 3_000 })
-      .not.toBe(version).catch(() => {});
+    await expect.poll(async () => (await leer()).version, { timeout: 3_000 }).not.toBe(leida.version).catch(() => {});
   }
-  assert.fail("Eva no llegó a jugar una carta");
+  const { legales, resultado, pendiente } = vista;
+  assert.fail("Eva no llegó a jugar una carta: " + JSON.stringify({ legales, resultado, pendiente, cartas: propias(vista), inicial }));
 }
 
 async function probarServidorCaido(eva) {
