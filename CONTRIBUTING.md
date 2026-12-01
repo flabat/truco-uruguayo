@@ -44,6 +44,41 @@ Publicá los cambios en la rama reservada y abrí o actualizá el PR. Cada PR ej
 
 Después del squash hay otro SHA. El evento `push` ejecuta el workflow sobre ese commit de `main`. El resultado que reconoce #399 y el respaldo de un mantenedor durante una caída están en la [guía de producción](docs/produccion.md#publicación-automática-desde-main). El procedimiento para diagnosticar fallas y registrar una excepción por indisponibilidad está en la [guía de Linux](docs/verificacion-linux.md#caída-de-github-actions).
 
+## Publicar una versión
+
+Integrar en `main` no cambia producción. El VPS publica la etiqueta anotada `vX.Y.Z` más alta cuyo commit está en `main`, unos tres minutos después de que llega a GitHub, y sólo cuando ese commit tiene su corrida de `push` verde. Cortar una versión es decisión de la persona responsable: Claude y Codex no publican etiquetas sin su pedido explícito.
+
+1. Elegí el commit de `main` que ya tiene la corrida verde de **Verificar el sitio** por `push`.
+2. Subí el número: el tercero para correcciones, el segundo para funciones nuevas y el primero para cambios que rompen algo para los jugadores.
+3. Escribí el mensaje en una línea: la versión, los cambios y la versión anterior a la que volver.
+
+```bash
+git fetch origin --tags
+git tag -n1 -l 'v*' --sort=-v:refname | head -3
+```
+
+```bash
+git tag -a v1.3.0 origin/main -m "v1.3.0: Mis mesas resume los turnos en tres filas. Anterior: v1.2.0"
+```
+
+```bash
+git push origin v1.3.0
+```
+
+Después comprobá en `https://eltru.co/api/version` que `etiqueta` sea la nueva. El registro del VPS está en `journalctl -u truco-deploy.service`.
+
+Para volver atrás, etiquetá el commit de la versión anterior con un número más alto. Nunca muevas ni borres una etiqueta publicada: cada número identifica un solo commit y el temporizador siempre sigue el más alto.
+
+```bash
+git tag -a v1.3.1 'v1.2.0^{commit}' -m "v1.3.1: vuelve a v1.2.0 porque <motivo>. Anterior: v1.3.0"
+```
+
+```bash
+git push origin v1.3.1
+```
+
+Si la versión que se revierte aplicó una migración, revisá antes [Actualizar la aplicación](docs/produccion.md#actualizar-la-aplicación). `npm run vps` sigue sirviendo para probar una rama en el VPS; la próxima versión la reemplaza.
+
 ## Verificación local
 
 Durante la edición, usá las pruebas del área que cambia. Para iOS, la Mac permite comprobar compilación con Xcode, simulador, firma y dispositivos. Elegí las comprobaciones que reproduzcan el comportamiento afectado en esa plataforma.
