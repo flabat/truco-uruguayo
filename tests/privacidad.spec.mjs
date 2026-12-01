@@ -23,3 +23,14 @@ test("la política de privacidad incluye Apple, la eliminación desde el juego y
   await expect(contenido).toContainText("30 días");
   await expect(contenido).toContainText("Desinstalarla borra esos datos del teléfono");
 });
+
+test("la política de privacidad explica la voz de la mesa: quién escucha, que no se graba y dónde quedan las IP", async ({ page }) => {
+  await page.goto("/privacidad/");
+  const voz = page.locator("section", { has: page.getByRole("heading", { name: "Voz de la mesa" }) });
+  await expect(voz).toContainText("Hablar con la mesa");
+  await expect(voz).toContainText("solo las personas sentadas en esa mesa");
+  await expect(voz).toContainText("no lo graba");
+  await expect(voz).toContainText("tu dirección IP llega solo al servidor de El Truco");
+  await expect(voz).toContainText("quién está en la voz");
+  await expect(page.locator("main")).toContainText("Si abrís la comunidad o un canal de voz de Discord");
+});
