@@ -39,6 +39,34 @@ npm run arena -- evaluate --plan runs/dev-plan/plan.json --output runs/dev-games
 
 La liga local reúne tres semillas por formato. El campeonato fija los pesos de candidato, adversarios y compañeros, el número de pares y el plazo del servicio antes de abrir los repartos finales. La decisión de fuerza corresponde a cada formato y al campo de computadoras registrado. Una decisión fallida o inconclusa conserva V1. Los archivos en `runs/` pertenecen al operador local. Los replays del árbitro incluyen manos privadas y las claves de evaluación quedan en sus directorios de plan.
 
+## Copia de los checkpoints activos
+
+Los modelos que sirve la API están en `juego.artefactos` de PostgreSQL y entran en sus copias. Lo que hace falta para seguir entrenándolos queda afuera de Git, en `runs/regularized/`. La copia del 29 de noviembre de 2026 está en `~/truco-respaldos/regularized-2026-11-29/` de la Mac del proyecto, de solo lectura. Por ahora es una carpeta local en la misma Mac: protege contra borrar un worktree, pero no contra perder la computadora.
+
+La copia mantiene la estructura `runs/regularized/…` y ocupa unos 675 MB en 3869 archivos:
+
+- Las corridas de los modelos activos: `duel-c` (Ibirapitá D3.0, iteración 4300), `pie-c` (P3.0, 3800) y `tercetos-a` (T3.0, 2520). También las madres de las dos bifurcaciones, `duel-b` y `pie-a`. De cada una van `checkpoint.pt`, `actor.json`, `config.json`, `state.json`, `ema.json`, `targets.json`, `extra-opponents.json`, `current.bin`, `progress.jsonl` y `snapshots/`.
+- `candidates/`: los elegidos (`*-pick.json`), las instantáneas con `.pt` de cada selección y los explotadores que suma la liga.
+- `champions/` y `potential-*.json`: rivales fijos y tablas de potencial. El entrenador los busca en `runs/regularized/` del checkout.
+- `campeonato-duel-final/counter.json`: el contrajugador oficial, rival fijo de la liga de Duelo C. Sin él, Duelo C no reanuda.
+- `campeonato-duel-c/` y los `select-*.json`, `gate-*.json` y `targets-*.json` de la selección.
+
+No se copian los datos de clonación (`bc-*.f32`), el lote de la última iteración (`batch.f32`), los logs ni las corridas descartadas. Se regeneran o no hacen falta para reanudar. `LISTA.txt` enumera los archivos y `SHA256SUMS` sus hashes:
+
+```sh
+cd ~/truco-respaldos/regularized-2026-11-29 && shasum -a 256 -c SHA256SUMS
+```
+
+Para reanudar desde la copia, copiá `runs/regularized` a la raíz de un checkout con `npm ci` y `uv sync` hechos. `state.json` y `extra-opponents.json` guardan rutas absolutas al checkout donde se entrenó, así que hay que reemplazar ese prefijo por el del checkout nuevo:
+
+```sh
+cp -R ~/truco-respaldos/regularized-2026-11-29/runs/regularized runs/ && chmod -R u+w runs/regularized
+sed -i '' "s#/RUTA/AL/CHECKOUT/VIEJO/#$PWD/#g" runs/regularized/*/state.json runs/regularized/*/extra-opponents.json
+node training/regularized/run.ts --run runs/regularized/tercetos-a --hours 0.05 --workers 2
+```
+
+`checkpoint.pt` de cada corrida es su última iteración. En Parejas C es la 4101, no la 3800 activa: de la 3800 quedan solo los pesos, en `snapshots/iter-3800.bin` y `candidates/pie-c-pick.json`, sin el estado del optimizador.
+
 - [Contratos, reglas y fixtures](contracts/README.md)
 - [Arena, azar, reanudación y replay](arena/README.md)
 - [MCCFR de duelo y referencia exacta](duel/README.md)
