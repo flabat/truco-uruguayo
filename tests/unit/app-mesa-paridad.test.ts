@@ -216,7 +216,7 @@ test("Mirar conserva el cierre ya confirmado al revalidar y acepta una base nuev
   const fin = versionarObservada({ ...activa.mesa, estado: "terminada", cierreChico: { ganador: 0 } });
   const cola = recibir(colaInicial(activa, false, 0, pasosDelEspectador), fin, false, 0, pasosDelEspectador);
   assert.equal(recibir(cola, activa, false, 0, pasosDelEspectador), cola, "un estado anterior no cambia el paso en pantalla");
-  const corregida = versionarObservada({ ...fin.mesa, vozDisponible: true });
+  const corregida = versionarObservada({ ...fin.mesa, politica: "corregida" });
   assert.equal(recibir(cola, corregida, false, 0, pasosDelEspectador).recibida, corregida);
   const nueva = recibir(cola, activa, false, 1, pasosDelEspectador);
   assert.equal(nueva.recibida, activa);

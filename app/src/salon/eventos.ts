@@ -1,6 +1,6 @@
 // Los conteos anónimos de /jugar/ (`src/lib/eventos.ts`): un archivo público de `/eventos/` por
 // interacción, sin enlaces, nombres ni ID. Ver docs/comunidad-y-compartir.md.
-export type Evento = "discord" | "compartir-mesa" | "ingreso-mesa";
+export type Evento = "compartir-mesa" | "ingreso-mesa";
 
 type Pedir = (ruta: string, opciones: RequestInit & { keepalive?: boolean }) => Promise<unknown>;
 

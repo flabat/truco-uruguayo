@@ -35,12 +35,7 @@ services:
       LOCAL_OIDC: "1"
       # Ingreso de prueba sin Keycloak (POST /api/auth/dev). AUTH_DEV=0 lo apaga.
       AUTH_DEV: "${AUTH_DEV:-1}"
-      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
-      DISCORD_CATEGORY_ID: ${DISCORD_CATEGORY_ID:-}
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
-      DISCORD_BOT_TOKEN_FILE: ${DISCORD_BOT_TOKEN_FILE:-}
       SALON_HABILITADO: "${SALON_HABILITADO:-0}"
-      VOZ_ESPECTADORA_HABILITADA: "${VOZ_ESPECTADORA_HABILITADA:-0}"
       # Voz propia: docker compose --profile voz up levanta LiveKit con claves de desarrollo.
       VOZ_PROPIA_HABILITADA: "${VOZ_PROPIA_HABILITADA:-0}"
       LIVEKIT_API_KEY: voz-local

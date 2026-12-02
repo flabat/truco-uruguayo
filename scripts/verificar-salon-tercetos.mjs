@@ -81,7 +81,7 @@ const jugar = (id, version, { asiento, tipo, carta }) => json(personas[asiento],
 });
 
 async function huella(id) {
-  const tablas = ["mesas", "asientos", "manos", "comandos", "turnos_bot", "inferencias", "eventos_chico", "replays_chico", "voz_discord"];
+  const tablas = ["mesas", "asientos", "manos", "comandos", "turnos_bot", "inferencias", "eventos_chico", "replays_chico"];
   return Promise.all(tablas.map(async t => {
     const clave = t === "mesas" ? "id" : "mesa";
     const { rows } = await pool.query(`SELECT xmin::text AS revision, to_jsonb(t) AS fila FROM juego.${t} t WHERE ${clave}=$1 ORDER BY to_jsonb(t)::text`, [id]);
@@ -136,10 +136,9 @@ async function probarRedondilla() {
     const anterior = await mirar(salon + opcion);
     assert.ok(!Object.hasOwn(anterior.datos, "versionVista") && !anterior.datos.mesas.some(m => m.id === id));
     assert.equal((await pedir(lector, salon + "/" + id + opcion, undefined, "*")).status, 404);
-    assert.equal((await pedir(lector, salon + "/" + id + "/voz" + opcion, {}, "*")).status, 404);
   }
-  const voz = salon + "/" + id + "/voz?vista=2";
-  assert.equal((await pedir(lector, voz, {})).status, 503); // check:stack se levanta sin Discord.
+  // El salón ya no abre canales de Discord (#558): solo se mira con GET.
+  assert.equal((await pedir(lector, salon + "/" + id + "/voz?vista=2", {})).status, 405);
   assert.equal((await pedir(null, detalle(id), undefined, "*")).status, 401);
   await json(lector, "/mesas/" + id + "/partida", undefined, 404);
   await json(lector, "/mesas", { modo: "3v3" }, 403);

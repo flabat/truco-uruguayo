@@ -52,10 +52,6 @@ services:
       OIDC_CALLBACK: https://${SITE_HOST}/api/auth/callback
       OIDC_ISSUER: https://${SITE_HOST}/realms/mesa
       OIDC_BACKEND: https://${SITE_HOST}/realms/mesa
-      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
-      DISCORD_CATEGORY_ID: ${DISCORD_CATEGORY_ID:-}
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
-      DISCORD_BOT_TOKEN_FILE: ${DISCORD_BOT_TOKEN_FILE:-}
       SALON_HABILITADO: "${SALON_HABILITADO:-1}"
       # Bajas vencidas: la administración de Keycloak solo es accesible dentro de la red.
       KEYCLOAK_ADMIN_URL: http://identidad:8080
@@ -65,7 +61,6 @@ services:
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_TOKENS_KEY: ${APPLE_TOKENS_KEY:-}
-      VOZ_ESPECTADORA_HABILITADA: "${VOZ_ESPECTADORA_HABILITADA:-1}"
       # Voz propia de la mesa (LiveKit, servicio voz). Apagada hasta configurar el perfil voz (docs/produccion.md).
       VOZ_PROPIA_HABILITADA: "${VOZ_PROPIA_HABILITADA:-0}"
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}

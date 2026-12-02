@@ -32,11 +32,11 @@ export function Visor({ id }: { id: string }) {
   const visible = useMesaVisible();
   if (!visible) return null;
   // Al suspender conservamos la lectura condicional; sus pasos pendientes dejan de pertenecer a la pantalla.
-  return <PresentacionDelVisor key={id + ":" + consulta.reconexion + ":" + consulta.estado} ruta={ruta} consulta={consulta} />;
+  return <PresentacionDelVisor key={id + ":" + consulta.reconexion + ":" + consulta.estado} consulta={consulta} />;
 }
 
-function PresentacionDelVisor({ ruta, consulta }: {
-  ruta: string; consulta: ReturnType<typeof useConsulta<MesaObservada>>;
+function PresentacionDelVisor({ consulta }: {
+  consulta: ReturnType<typeof useConsulta<MesaObservada>>;
 }) {
   const { datos, estado, reconexion, reintentar } = consulta;
   const { preferencias, cargadas, cambiar, reducirMovimiento, liviano } = usePreferencias();
@@ -69,7 +69,7 @@ function PresentacionDelVisor({ ruta, consulta }: {
   const extra = {
     mano: <HojaMano datos={hojas} />,
     tantos: <HojaTantos datos={hojas} />,
-    voz: <HojaVoz ruta={ruta} disponible={datos.vozDisponible === true} espectador exhibicion={datos.origen === "exhibicion"} />,
+    voz: <HojaVoz espectador />,
     mas: (
       <HojaMas versionReglas={datos.versionReglas} politica={datos.politica} nombreModelo={datos.edicionModelo?.nombre}
         preferencias={preferencias} cambiar={cambiar} reducirMovimiento={reducirMovimiento} salir={volverAlSalon} />

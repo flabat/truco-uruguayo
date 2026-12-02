@@ -1,7 +1,7 @@
 import { nombreDeModo, participantesMesa, type ResumenMesa } from "@eltruco/cliente/salon.ts";
 import { router, type Href } from "expo-router";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import type { Jugador } from "../api/cliente.ts";
 import { EnlaceTexto, Hoja, Pano } from "../componentes/salon.tsx";
 import { Aviso, Boton, Pantalla, Parrafo } from "../componentes/ui.tsx";
@@ -10,42 +10,8 @@ import { mirarMesa } from "../mesa/entrada.tsx";
 import { usePrecargaDeMesa } from "../precarga/usePrecargaDeMesa.ts";
 import { colores, fuentes } from "../tema.ts";
 import { directorioVigente } from "./actividad.ts";
-import { crearAvisoDeComunidad, discordComunidad } from "./comunidad.ts";
 import { MisMesas } from "./MisMesas.tsx";
-import { contar, guardadoDelDispositivo } from "./plataforma.ts";
 import { useConsulta } from "./useConsulta.ts";
-
-const avisoDeComunidad = crearAvisoDeComunidad(guardadoDelDispositivo);
-
-/** «¿Buscás con quién jugar?», como en el salón de /jugar/. «Ahora no» lo oculta para este jugador. */
-function Comunidad({ jugador }: { jugador: string }) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    let vigente = true;
-    void avisoDeComunidad.visible(jugador).then(v => { if (vigente) setVisible(v); });
-    return () => { vigente = false; };
-  }, [jugador]);
-  if (!visible) return null;
-  return (
-    <View aria-label="Comunidad de Discord" role="region">
-      <Hoja titulo="Comunidad">
-        <Parrafo suave>Sumate a la comunidad de Discord para encontrar jugadores y conversar sobre el truco.</Parrafo>
-        <Boton variante="secundario" onPress={() => {
-          contar("discord");
-          void Linking.openURL(discordComunidad);
-        }}>
-          Unirme al Discord ↗
-        </Boton>
-        <EnlaceTexto alTocar={() => {
-          setVisible(false);
-          void avisoDeComunidad.ocultar(jugador);
-        }}>
-          Ahora no
-        </EnlaceTexto>
-      </Hoja>
-    </View>
-  );
-}
 
 export function Salon({ jugador }: { jugador: Jugador }) {
   usePrecargaDeMesa();
@@ -114,7 +80,6 @@ export function Salon({ jugador }: { jugador: Jugador }) {
           ) : null}
         </Hoja>
       </View>
-      <Comunidad jugador={jugador.id} />
     </Pantalla>
   );
 }

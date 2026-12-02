@@ -3,7 +3,3 @@ const enSobremesa = `m.fin_publico >= statement_timestamp() - interval '30 minut
 
 // El enlace sigue disponible durante una pausa y conserva la última posición de una exhibición retirada.
 export const disponibleParaMirar = `${publicaRepartida} AND (m.fin_publico IS NULL OR ${enSobremesa})`;
-
-// Discord admite una partida activa del directorio o el chico recién cerrado.
-export const disponibleParaVoz = `${publicaRepartida} AND NOT m.exhibicion_retirada
-  AND (EXISTS (SELECT 1 FROM juego.mesas_en_juego v WHERE v.id=m.id) OR ${enSobremesa})`;

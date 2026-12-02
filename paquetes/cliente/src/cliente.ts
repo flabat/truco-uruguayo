@@ -37,7 +37,6 @@ export interface Mesa extends VersionesMesa {
   creadorId: string;
   miAsiento: number;
   invitacion: string;
-  vozDisponible?: boolean;
   /** La mesa ofrece la voz propia (LiveKit). */
   vozPropiaDisponible?: boolean;
   lista: boolean;

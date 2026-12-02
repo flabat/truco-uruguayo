@@ -2,8 +2,7 @@
 // la hoja de compartir del sistema y el destino de un enlace mientras se ingresa en la web.
 import type { AvisosDeRed } from "@eltruco/cliente/use-mesa.ts";
 import { AppState, Share } from "react-native";
-import type { Guardado } from "../ingreso/almacen.ts";
-import { esWeb, guardadoSeguro } from "../ingreso/plataforma.ts";
+import { esWeb } from "../ingreso/plataforma.ts";
 import { crearAvisosDeRed } from "./avisos-red.ts";
 import { crearContador } from "./eventos.ts";
 
@@ -14,16 +13,6 @@ const almacenamiento = (cual: "localStorage" | "sessionStorage"): Storage | null
     return null;
   }
 };
-
-/** En la web, la misma clave de localStorage que usa /jugar/; en las apps, expo-secure-store. */
-const guardadoLocal: Guardado = {
-  leer: async clave => almacenamiento("localStorage")?.getItem(clave) ?? null,
-  guardar: async (clave, valor) => almacenamiento("localStorage")?.setItem(clave, valor),
-  borrar: async clave => almacenamiento("localStorage")?.removeItem(clave),
-};
-
-/** Lo que se guarda en el dispositivo y no es secreto: el aviso de la comunidad. */
-export const guardadoDelDispositivo: Guardado = esWeb ? guardadoLocal : guardadoSeguro;
 
 /** Vuelve a leer la mesa al volver la app a primer plano o, en la web, la red. Estable, como pide useMesa. */
 export const avisosDeApp: AvisosDeRed = crearAvisosDeRed({

@@ -1,5 +1,7 @@
 # Voz de la mesa en Discord
 
+> **Retirada en diciembre de 2026 (#558).** La [voz propia de la mesa](../../superpowers/specs/2026-11-29-voz-propia-design.md) la reemplazó en la web y en las apps. El bot, sus rutas y la tabla `juego.voz_discord` se borraron, y el ingreso y la comunidad de Discord también se retiraron. Este documento y sus decisiones quedan como historia.
+
 En duelo, parejas y tercetos, una persona sentada puede abrir Discord desde la sala de espera o durante el juego. Todas las personas de esa mesa llegan al mismo canal. La conversación es pública para quienes pueden entrar en la categoría Mesas del servidor de eltru.co. El control debe decirlo antes de abrir el enlace. Discord gestiona el micrófono, el silencio y la salida de voz. Volver al navegador conserva el asiento.
 
 Discord convive con la [voz propia de la mesa](../../superpowers/specs/2026-11-29-voz-propia-design.md): en la web, «Hablar con la mesa» conecta a las personas sentadas mediante el servidor de voz de El Truco, sin salir del juego. La hoja Voz muestra la voz propia arriba y el enlace a Discord debajo, para quien lo prefiera o juegue desde la app del teléfono mientras la voz propia no llega ahí.

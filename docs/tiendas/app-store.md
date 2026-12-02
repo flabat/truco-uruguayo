@@ -37,7 +37,7 @@ Límites de App Store Connect entre paréntesis. Los textos están medidos en ca
 > PARA APRENDER
 > En eltru.co tenés lecciones, el reglamento completo y la baraja explicada, por si recién empezás o querés repasar la flor.
 >
-> Sin publicidad y sin compras. Ingresás con Google, Discord, Apple o con tu correo.
+> Sin publicidad y sin compras. Ingresás con Google, Apple o con tu correo.
 
 **Palabras clave** (100 bytes, separadas por coma, sin repetir el nombre ni la categoría):
 
@@ -63,8 +63,8 @@ Respuestas sugeridas al cuestionario. El responsable las confirma.
 | Juegos de azar simulados | Ninguno | Se juega por tantos, sin apuestas, fichas canjeables ni dinero. Si la revisión lo considera juego de azar simulado por ser de naipes, pasar a «Poco frecuente o leve» |
 | Concursos | No | |
 | Acceso libre a la web | No | La app abre el navegador del sistema solo para ingresar y para enlaces propios |
-| Contenido generado por usuarios | No | No hay chat de texto. Los nombres visibles salen del proveedor de ingreso. La voz va por Discord, fuera de la app |
-| Mensajes o chat | No | |
+| Contenido generado por usuarios | A revisar (#515) | No hay chat de texto. Los nombres visibles salen del proveedor de ingreso. Desde #557 la voz de la mesa va dentro de la app, solo entre quienes tienen asiento y sin grabar: revisar esta respuesta antes de subir la versión con voz |
+| Mensajes o chat | A revisar (#515) | No hay mensajes escritos. La voz de la mesa es una conversación en vivo dentro de la app |
 
 Clasificación esperada: 4+.
 
@@ -92,13 +92,13 @@ No se marcan ubicación, contactos, compras, historial de navegación, datos de 
 
 > El Truco es el truco uruguayo, un juego de naipes con baraja española, para jugar en línea.
 >
-> Para ingresar, tocá «Ingresar» y usá la cuenta de prueba con «Ya tengo una cuenta con contraseña». También se puede ingresar con Sign in with Apple, Google o Discord.
+> Para ingresar, tocá «Ingresar» y usá la cuenta de prueba con «Ya tengo una cuenta con contraseña». También se puede ingresar con Sign in with Apple o Google.
 >
 > Para jugar sin esperar a otras personas: en el salón tocá «Crear mesa» y después «Jugar con computadoras». La partida empieza enseguida.
 >
 > Eliminación de cuenta: en el salón tocá «Tu perfil» y después «Eliminar mi cuenta». Al confirmar se cierra la sesión en todos los dispositivos y empieza un período de 30 días para arrepentirse; después se borra la cuenta y, si se ingresó con Apple, se revoca el token. Detalle en https://eltru.co/eliminacion-de-datos/
 >
-> La app no tiene compras, publicidad ni rastreo. No pide micrófono, ubicación ni contactos. Los botones de voz abren Discord, que es externo a la app.
+> La app no tiene compras, publicidad ni rastreo. No pide ubicación ni contactos. Pide el micrófono solo al tocar «Hablar con la mesa»: la voz de la mesa conecta a quienes tienen asiento, pasa por el servidor de El Truco y no se graba.
 
 **Contacto para la revisión:** nombre, correo y teléfono del responsable.
 

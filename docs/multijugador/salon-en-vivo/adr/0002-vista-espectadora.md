@@ -37,6 +37,6 @@ Ambas lecturas requieren la cookie de sesión y devuelven JSON con una `versionP
 
 El pie muestra la versión del motor guardada en la mano (`versionReglas`) y el identificador del modelo asignado a la mesa (`politica`). Cuando hay una publicación registrada para ese identificador, `edicionModelo` aporta el nombre y la fecha que ve el espectador. Al abrir el nombre se puede consultar la huella completa.
 
-Una mesa pública repartida indica `en-juego` por enlace durante todo el chico, incluso durante un turno largo. El directorio conserva las mesas de origen humano durante cinco minutos desde su último hecho público y las exhibiciones sanas durante 60 segundos. Una nueva jugada las devuelve a la próxima consulta del directorio. Consultar, pedir un enlace de Discord o enviar una seña privada conserva la marca de actividad. Durante la pausa, `vozDisponible` es falso.
+Una mesa pública repartida indica `en-juego` por enlace durante todo el chico, incluso durante un turno largo. El directorio conserva las mesas de origen humano durante cinco minutos desde su último hecho público y las exhibiciones sanas durante 60 segundos. Una nueva jugada las devuelve a la próxima consulta del directorio. Consultar o enviar una seña privada conserva la marca de actividad.
 
 Un chico cerrado indica `terminada` durante 30 minutos. Una exhibición retirada después de repartir conserva su último tablero e indica `interrumpida`. Una mesa cancelada, en espera del primer reparto, privada o cuya sobremesa venció devuelve 404, incluso al revalidar con su ETag anterior.

@@ -21,8 +21,6 @@ import { crearVersion, rutaVersion } from "./version.ts";
 import { responderErrorInesperado } from "./errores.ts";
 import { configuracionLimites, crearLimites } from "./limites.ts";
 
-import { configDiscord, crearDiscord } from "./discord.ts";
-import { crearVoz } from "./voz-discord.ts";
 import { configLiveKit, crearSalas } from "./livekit.ts";
 import { atenderWebhook, crearVozPropia } from "./voz-propia.ts";
 
@@ -111,11 +109,6 @@ const cerrarJugador = (jugador: string) => {
 };
 const partidas = crearPartidas(pool, web, alCambiar,
   mesa => vivo.jugadoresConectados().get(mesa.toLowerCase()) ?? new Set(), crearEsperas());
-const configVoz = configDiscord();
-const poolVoz = configVoz && new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3,
-  connectionTimeoutMillis: 5000, statement_timeout: 15000 });
-poolVoz?.on("error", () => console.warn("Conexión de voz a PostgreSQL interrumpida."));
-const voz = poolVoz && configVoz ? crearVoz(poolVoz, crearDiscord(configVoz), web) : undefined;
 const configVozPropia = configLiveKit();
 const vozPropia = configVozPropia
   ? crearVozPropia(pool, configVozPropia, crearSalas(configVozPropia), mesa => vivo.alCambiar(mesa)) : undefined;
@@ -124,10 +117,9 @@ const cuenta = crearCuenta(pool, web, iniciarBaja);
 const notificacionesApple = crearNotificacionesApple(pool, process.env, {
   emisor: new URL(process.env.OIDC_ISSUER!).href, iniciarBaja, cerrarConexiones: jugador => cerrarJugador(jugador),
 });
-const salon = crearSalon(pool, salonHabilitado, web, process.env.VOZ_ESPECTADORA_HABILITADA === "1" ? voz : undefined);
+const salon = crearSalon(pool, salonHabilitado, web);
 const misMesas = crearMisMesas(pool);
-const detenerLimpieza = voz?.iniciarLimpieza();
-const mesas = crearRutasMesas(pool, web, alCambiar, voz, salonHabilitado, limites, vozPropia);
+const mesas = crearRutasMesas(pool, web, alCambiar, salonHabilitado, limites, vozPropia);
 // VOZ_REVISION_MS solo cambia en las pruebas que necesitan aislar los webhooks de la reconciliación.
 const detenerRevisionVoz = vozPropia?.iniciarRevision(Number(process.env.VOZ_REVISION_MS) || undefined);
 const vivo = crearVivo(server, web, {
@@ -142,11 +134,10 @@ const detenerEnsayos = procesarEnsayos(pool, alCambiar);
 const detenerBajas = serviciosBaja ? procesarBajas(pool, serviciosBaja) : undefined;
 server.listen(Number(process.env.PORT ?? 3001), "0.0.0.0");
 process.on("SIGTERM", () => {
-  detenerLimpieza?.();
   detenerRevisionVoz?.();
   detenerEnsayos();
   detenerBajas?.();
   detenerExhibiciones();
   vivo.cerrar();
-  server.close(() => Promise.all([pool.end(), poolVoz?.end()]));
+  server.close(() => pool.end());
 });

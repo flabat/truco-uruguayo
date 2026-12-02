@@ -13,7 +13,7 @@ Se corre en un iPhone y en un Android físicos **antes de cada build para las ti
 **Qué hace falta:**
 
 - El teléfono con el sonido encendido, el volumen a la mitad y sin modo No molestar.
-- Una cuenta de cada proveedor (Google, Discord, Apple en el iPhone, correo y contraseña) que se pueda usar para probar.
+- Una cuenta de cada proveedor (Google, Apple en el iPhone, correo y contraseña) que se pueda usar para probar.
 - Una cuenta descartable para la eliminación: se borra de verdad a los 30 días.
 - Una segunda persona o un segundo dispositivo para la invitación: el otro teléfono de la corrida o eltru.co en una computadora, con otra cuenta.
 
@@ -30,7 +30,7 @@ Los pasos marcados **iOS** o **Android** solo se hacen en esa plataforma o esper
 - [ ] Al abrir la app sin sesión aparece **Entrá a jugar** con el botón **Ingresar**. No hay **Entrar como…** (solo existe con la pila local).
 - [ ] **Ingresar** abre la pantalla de ingreso de eltru.co dentro de la app. **iOS:** hoja de Safari con el aviso «"El Truco" quiere usar "eltru.co" para iniciar sesión». **Android:** pestaña personalizada de Chrome.
 - [ ] **Continuar con Google:** al terminar vuelve sola a la app, al salón **Mesas en juego** con «Hola, <nombre>».
-- [ ] **Continuar con Discord:** lo mismo. Antes, **Tu perfil › Cerrar sesión** vuelve a **Entrá a jugar**.
+- [ ] **Tu perfil › Cerrar sesión** vuelve a **Entrá a jugar**.
 - [ ] **iOS:** **Continuar con Apple** con Face ID, Touch ID o la contraseña de Apple vuelve al salón. **Android:** si la pantalla muestra Apple, el ingreso pasa por la web de Apple y también vuelve al salón.
 - [ ] **Ya tengo una cuenta con contraseña:** con correo y contraseña vuelve al salón.
 - [ ] Cerrar el ingreso a mitad de camino (**Cancelar** en iOS, flecha atrás en Android) deja **Entrá a jugar** sin error ni pantalla en blanco.

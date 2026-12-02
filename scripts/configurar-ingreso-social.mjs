@@ -50,19 +50,18 @@ async function tokenAdministrativo(base) {
 
 async function configurar() {
   const [, , proveedor] = process.argv;
-  if (process.argv.length !== 3 || !["google", "facebook", "discord", "apple"].includes(proveedor)) {
-    throw new ErrorDeConfiguracion("Uso: node scripts/configurar-ingreso-social.mjs google|facebook|discord|apple");
+  if (process.argv.length !== 3 || !["google", "facebook", "apple"].includes(proveedor)) {
+    throw new ErrorDeConfiguracion("Uso: node scripts/configurar-ingreso-social.mjs google|facebook|apple");
   }
   const base = baseAdministrativa();
   const realm = requerida("KEYCLOAK_REALM");
   if (realm === "." || realm === ".." || /[\\/]/.test(realm)) {
     throw new ErrorDeConfiguracion("KEYCLOAK_REALM debe ser el nombre del realm.");
   }
-  const clientId = requerida({ google: "GOOGLE_CLIENT_ID", facebook: "FACEBOOK_APP_ID", discord: "DISCORD_CLIENT_ID", apple: "APPLE_CLIENT_ID" }[proveedor]);
+  const clientId = requerida({ google: "GOOGLE_CLIENT_ID", facebook: "FACEBOOK_APP_ID", apple: "APPLE_CLIENT_ID" }[proveedor]);
   // La extensión de Apple firma su secreto con la clave .p8 en cada ingreso: el secreto configurado es la clave.
-  const clientSecret = requerida({ google: "GOOGLE_CLIENT_SECRET", facebook: "FACEBOOK_APP_SECRET", discord: "DISCORD_CLIENT_SECRET", apple: "APPLE_PRIVATE_KEY" }[proveedor]);
+  const clientSecret = requerida({ google: "GOOGLE_CLIENT_SECRET", facebook: "FACEBOOK_APP_SECRET", apple: "APPLE_PRIVATE_KEY" }[proveedor]);
   const apple = proveedor === "apple" && { teamId: requerida("APPLE_TEAM_ID"), keyId: requerida("APPLE_KEY_ID") };
-  const providerId = proveedor === "discord" ? "oauth2" : proveedor;
   const token = await tokenAdministrativo(base);
   const coleccion = `${base}/admin/realms/${encodeURIComponent(realm)}/identity-provider/instances`;
   const instancia = coleccion + "/" + proveedor;
@@ -73,7 +72,7 @@ async function configurar() {
     if (respuesta.status === 404) return null;
     comprobar(respuesta, 200, "La consulta del proveedor");
     const actual = await respuesta.json();
-    if (actual?.alias !== proveedor || actual.providerId !== providerId) {
+    if (actual?.alias !== proveedor || actual.providerId !== proveedor) {
       throw new ErrorDeConfiguracion("El alias existente no corresponde al proveedor solicitado.");
     }
     return actual;
@@ -81,14 +80,6 @@ async function configurar() {
 
   function representacion(actual) {
     const config = { ...actual?.config, clientId, clientSecret, ...apple };
-    if (proveedor === "discord" && !actual) Object.assign(config, {
-      authorizationUrl: "https://discord.com/oauth2/authorize",
-      tokenUrl: "https://discord.com/api/oauth2/token",
-      userInfoUrl: "https://discord.com/api/users/@me",
-      userIDClaim: "id", userNameClaim: "username", emailClaim: "email",
-      fullNameClaim: "global_name", defaultScope: "identify email",
-    });
-    if (proveedor === "discord" && (!config.prompt || config.prompt === "login")) config.prompt = "consent";
     // Keycloak heredaría prompt=login del juego. Google admite select_account para elegir quién entra.
     if (proveedor === "google" && (!config.prompt || config.prompt === "login")) {
       config.prompt = "select_account";
@@ -98,9 +89,9 @@ async function configurar() {
     return JSON.stringify({
       firstBrokerLoginFlowAlias: "first broker login",
       ...actual,
-      displayName: actual?.displayName || ({ google: "Google", facebook: "Facebook", discord: "Discord", apple: "Apple" }[proveedor]),
+      displayName: actual?.displayName || ({ google: "Google", facebook: "Facebook", apple: "Apple" }[proveedor]),
       alias: proveedor,
-      providerId,
+      providerId: proveedor,
       enabled: true,
       linkOnly: false,
       hideOnLogin: false,

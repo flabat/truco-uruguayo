@@ -80,6 +80,13 @@ test("cada artículo tiene un número citable y el último capítulo lleva a los
   await expect(page.locator("#senas-al-pie")).toContainText("Solo los ven quien los hace y el pie");
 });
 
+test("los errores del manual se reportan por correo y el sitio ya no enlaza a Discord", async ({ page }) => {
+  await page.goto("reglas/falta-y-resto/");
+  const reporte = page.locator(".chapter-footer").getByRole("link", { name: "Reportar un error" });
+  await expect(reporte).toHaveAttribute("href", /^mailto:[^?]+\?subject=Error%20en%20%C2%AB/);
+  await expect(page.locator('a[href*="discord"]')).toHaveCount(0);
+});
+
 test("el glosario enlaza cada término con su capítulo", async ({ page }) => {
   await page.goto("reglas/glosario/");
   const perica = page.locator("#perica");

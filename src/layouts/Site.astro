@@ -1,7 +1,6 @@
 ---
 import Brand from "../components/Brand.astro";
 import Compartir from "../components/Compartir.astro";
-import { discordComunidad } from "../lib/comunidad";
 import FichaModelo from "../components/FichaModelo";
 import Search from "../components/Search.astro";
 import { url } from "../lib/guide";
@@ -83,7 +82,6 @@ const pages = [
       <div class="shell footer-inner">
         <Brand />
         <p>Guía del truco uruguayo con muestra.</p>
-        <a href={discordComunidad} data-discord-comunidad target="_blank" rel="noopener noreferrer">Comunidad en Discord ↗</a>
         <a href={url("fuentes/")}>
           Fuentes y variantes <span aria-hidden="true">↗</span>
         </a>
@@ -119,8 +117,6 @@ const pages = [
 </html>
 <script>
   import { leerVersionServidor, textoDeVersion } from "@eltruco/cliente/version.ts";
-  import { contar } from "../lib/eventos";
-  document.querySelector("[data-discord-comunidad]")?.addEventListener("click", () => contar("discord"));
   // Rama y commit del servidor; sin API (sitio estático) o en un lanzamiento etiquetado, queda oculto.
   const versionServidor = document.querySelector<HTMLElement>("[data-version-servidor]");
   if (versionServidor) {

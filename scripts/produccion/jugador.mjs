@@ -76,11 +76,7 @@ if (!saved) {
   const detalle = await api(ruta);
   assert.equal(detalle.estado, "en-juego");
   assert.ok(detalle.tablero.muestra);
-  assert.equal(detalle.vozDisponible, false);
-  const voz = await visitar(ruta + "/voz", {
-    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
-  });
-  assert.equal(voz.status, 503);
+  assert.ok(!Object.hasOwn(detalle, "vozDisponible"));
 }
 let id;
 if (saved) {

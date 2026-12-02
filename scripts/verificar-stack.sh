@@ -21,7 +21,6 @@ export KEYCLOAK_API_CLIENT_SECRET=secreto-descartable-del-cliente-de-servicio-ap
 unset KEYCLOAK_ADMIN_TOKEN
 # Datos de cuenta inventados: la imagen genera la asociación con la app (/.well-known/).
 export APPLE_TEAM_ID=EQUIPO1234 ANDROID_CERT_SHA256=$(printf 'AB:%.0s' {1..31})CD
-export DISCORD_GUILD_ID= DISCORD_CATEGORY_ID= DISCORD_BOT_TOKEN= DISCORD_BOT_TOKEN_FILE=
 # Rama, commit, fecha y cambios sin commit para GET /api/version y el pie.
 eval "$(node scripts/version.mjs --exportar)"
 
@@ -65,20 +64,17 @@ curl -fsS "$issuer/.well-known/openid-configuration" | node -e '
 ' "$issuer"
 node scripts/verificar-identidad.mjs "$issuer"
 export GOOGLE_CLIENT_ID=google-prueba GOOGLE_CLIENT_SECRET=secreto-google-prueba
-export DISCORD_CLIENT_ID=discord-prueba DISCORD_CLIENT_SECRET=secreto-discord-prueba
 export FACEBOOK_APP_ID=123456789 FACEBOOK_APP_SECRET=secreto-facebook-prueba
 node scripts/verificar-ingreso-social.mjs "$web"
 COMPOSE_PROJECT_NAME="$project" npm run auth:google
 node scripts/verificar-ingreso-social.mjs "$web" google
 COMPOSE_PROJECT_NAME="$project" npm run auth:facebook
 node scripts/verificar-ingreso-social.mjs "$web" google facebook
-COMPOSE_PROJECT_NAME="$project" npm run auth:discord
-node scripts/verificar-ingreso-social.mjs "$web" google facebook discord
 # Clave EC P-256 descartable en el formato .p8 que entrega Apple.
 APPLE_PRIVATE_KEY=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null)
 export APPLE_CLIENT_ID=co.eltru.prueba APPLE_TEAM_ID=EQUIPO1234 APPLE_KEY_ID=CLAVE12345 APPLE_PRIVATE_KEY
 COMPOSE_PROJECT_NAME="$project" npm run auth:apple
-node scripts/verificar-ingreso-social.mjs "$web" google facebook discord apple
+node scripts/verificar-ingreso-social.mjs "$web" google facebook apple
 node scripts/verificar-gestion.mjs "http://$TRUCO_HOST:$WEB_PORT" "$project"
 node scripts/verificar-jugadores.mjs "http://$TRUCO_HOST:$WEB_PORT"
 node scripts/verificar-ingreso-app.mjs "http://$TRUCO_HOST:$WEB_PORT"
@@ -107,7 +103,6 @@ COMPOSE_PROJECT_NAME="$project" npm run auth:api
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-notificaciones-apple.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-salon.mjs
 "${compose[@]}" exec -T api node --input-type=module - "$(cat tests/fixtures/pico-tercetos-v2.json)" < scripts/verificar-salon-tercetos.mjs
-"${compose[@]}" exec -T api node --input-type=module < scripts/verificar-voz.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-voz-propia.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-partidas.mjs
 "${compose[@]}" exec -T api node --input-type=module < scripts/verificar-senas-pie.mjs
