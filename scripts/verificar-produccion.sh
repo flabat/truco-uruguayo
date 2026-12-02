@@ -81,6 +81,8 @@ arrancar_base
 copia iniciar
 "${dc[@]}" up -d --wait api identidad
 "${dc[@]}" exec -T api node --input-type=module - < scripts/produccion/cache-estatica.mjs
+# Cabeceras de seguridad por HTTPS en el sitio, /jugar/, la API y la pantalla de ingreso de Keycloak (#521).
+"${dc[@]}" exec -T api node --input-type=module - "https://$SITE_HOST" --hsts --api --identidad < scripts/verificar-cabeceras.mjs >/dev/null
 "${dc[@]}" exec -T -e TEST_PLAYER_PASSWORD identidad bash -e <<'ADMIN'
 kcadm=/opt/keycloak/bin/kcadm.sh
 config=$(mktemp)
