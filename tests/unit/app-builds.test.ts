@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import sharp from "sharp";
-import configuracion, { numeroDeBuild } from "../../app/app.config.ts";
+import configuracion, { numeroDeBuild, quitarProyeccionDePantalla } from "../../app/app.config.ts";
 import { iconos } from "../../scripts/app-iconos.mjs";
 
 const appJson = JSON.parse(await readFile(new URL("../../app/app.json", import.meta.url), "utf8"));
@@ -39,14 +39,18 @@ test("iOS firma con el equipo de El Truco y declara que solo usa cifrado exento"
   assert.equal(appJson.expo.ios.config?.usesNonExemptEncryption, false);
 });
 
-test("la app no pide micrófono, ubicación, almacenamiento ni biometría", () => {
+test("la app no pide ubicación, almacenamiento ni biometría, y el micrófono solo para la voz", () => {
   const { android, plugins } = appJson.expo;
-  for (const permiso of ["RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW", "USE_BIOMETRIC", "USE_FINGERPRINT"]) {
+  for (const permiso of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW", "USE_BIOMETRIC", "USE_FINGERPRINT"]) {
     assert.ok(android.blockedPermissions.includes(`android.permission.${permiso}`), permiso);
   }
-  assert.equal(android.permissions, undefined);
+  assert.deepEqual(android.permissions, ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE"].map(p => `android.permission.${p}`));
   const opciones = (nombre: string) => plugins.find((p: unknown) => Array.isArray(p) && p[0] === nombre)?.[1];
-  assert.deepEqual(opciones("expo-audio"), { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false });
+  assert.deepEqual(opciones("expo-audio"), {
+    microphonePermission: "El Truco usa el micrófono para que hables con tu mesa cuando entrás a la voz.",
+    recordAudioAndroid: true,
+    enableBackgroundPlayback: false,
+  });
   assert.deepEqual(opciones("expo-secure-store"), { faceIDPermission: false });
 });
 
@@ -75,4 +79,37 @@ test("la voz web usa livekit-client con versión exacta y licencia compatible co
   const paquete = JSON.parse(await readFile(new URL("../../node_modules/livekit-client/package.json", import.meta.url), "utf8"));
   assert.equal(paquete.version, "2.25.0");
   assert.equal(paquete.license, "Apache-2.0");
+});
+
+test("la voz nativa usa LiveKit para React Native con versiones exactas y licencias compatibles con AGPL", async () => {
+  const app = JSON.parse(await readFile(new URL("../../app/package.json", import.meta.url), "utf8"));
+  const esperadas = {
+    "@livekit/react-native": ["3.2.0", "Apache-2.0"],
+    "@livekit/react-native-webrtc": ["150.2.0", "MIT"],
+    "@livekit/react-native-expo-plugin": ["1.2.0", "Apache-2.0"],
+  };
+  for (const [nombre, [version, licencia]] of Object.entries(esperadas)) {
+    assert.equal(app.dependencies[nombre], version, nombre);
+    const paquete = JSON.parse(await readFile(new URL(`../../node_modules/${nombre}/package.json`, import.meta.url), "utf8"));
+    assert.equal(paquete.version, version, nombre);
+    assert.equal(paquete.license, licencia, nombre);
+  }
+});
+
+test("la voz sigue en segundo plano y el plugin de LiveKit arma los proyectos nativos", () => {
+  const { expo } = appJson;
+  assert.ok(!expo.android.blockedPermissions.includes("android.permission.RECORD_AUDIO"));
+  assert.deepEqual(expo.ios.infoPlist.UIBackgroundModes, ["audio"]);
+  assert.ok(expo.plugins.includes("@livekit/react-native-expo-plugin"));
+});
+
+test("Android saca del manifiesto el servicio de compartir pantalla de LiveKit", () => {
+  const nombre = "io.livekit.reactnative.webrtc.MediaProjectionService";
+  const manifiesto = quitarProyeccionDePantalla({
+    manifest: { $: { "xmlns:android": "http://schemas.android.com/apk/res/android" }, application: [{ $: { "android:name": ".MainApplication" } }] },
+  });
+  assert.equal(manifiesto.manifest.$["xmlns:tools"], "http://schemas.android.com/tools");
+  assert.deepEqual(manifiesto.manifest.application?.[0].service, [{ $: { "android:name": nombre, "tools:node": "remove" } }]);
+  // Aplicarlo dos veces no duplica la marca.
+  assert.equal(quitarProyeccionDePantalla(manifiesto).manifest.application?.[0].service?.length, 1);
 });
