@@ -72,7 +72,8 @@ for (const [proveedor, campoId, campoSecreto] of [
     assert.equal(creado.enabled, true);
     assert.equal(creado.hideOnLogin, false);
     assert.equal(creado.linkOnly, false);
-    assert.equal(creado.trustEmail, false);
+    // Keycloak copia el `email_verified` de Google. Facebook y Discord no pasan por OIDC: confiar los marcaría verificados igual.
+    assert.equal(creado.trustEmail, proveedor === "google");
     assert.equal(creado.storeToken, false);
     assert.equal(creado.firstBrokerLoginFlowAlias, "first broker login");
     assert.equal(creado.config.clientId, "aplicacion");
@@ -93,7 +94,7 @@ for (const concurrente of [false, true]) {
   const caso = concurrente ? "si otra operación acaba de crear el alias" : "en un proveedor existente";
   test(`rota el secreto y conserva el flujo y la configuración ${caso}`, async t => {
     const existente = {
-      alias: "google", providerId: "google", displayName: "Mi Google",
+      alias: "google", providerId: "google", displayName: "Mi Google", trustEmail: false,
       firstBrokerLoginFlowAlias: "vincular-con-verificacion",
       config: { clientId: "anterior", clientSecret: "**********", defaultScope: "openid profile" },
     };
@@ -118,6 +119,7 @@ for (const concurrente of [false, true]) {
     assert.equal(actualizado.config.clientId, "nueva");
     assert.equal(actualizado.config.clientSecret, secreto);
     assert.equal(actualizado.config.prompt, "select_account");
+    assert.equal(actualizado.trustEmail, true);
   });
 }
 
@@ -134,18 +136,22 @@ test("crea Apple primero en la lista, con el equipo, la clave y los tokens guard
   assert.equal(creado.alias, "apple");
   assert.equal(creado.displayName, "Apple");
   assert.equal(creado.storeToken, true);
+  // Apple solo entrega correos verificados, incluidas las direcciones de retransmisión, a las que no llega la verificación.
+  assert.equal(creado.trustEmail, true);
   assert.equal(creado.config.teamId, "EQUIPO1234");
   assert.equal(creado.config.keyId, "CLAVE12345");
   assert.equal(creado.config.guiOrder, "0");
   assert.ok(!resultado.salida.includes(token) && !resultado.salida.includes(secreto));
 });
 
-test("la rotación de Apple lo devuelve al primer lugar", async t => {
-  const existente = { alias: "apple", providerId: "apple", config: { clientId: "anterior", guiOrder: "5" } };
+test("la rotación de Apple lo devuelve al primer lugar y confía en su correo", async t => {
+  const existente = { alias: "apple", providerId: "apple", trustEmail: false, config: { clientId: "anterior", guiOrder: "5" } };
   const admin = await administrador(t, [200, existente], [204]);
   const resultado = await ejecutar("apple", admin.url, credencialesApple);
   assert.equal(resultado.codigo, 0, resultado.salida);
-  assert.equal(JSON.parse(admin.peticiones[1].cuerpo).config.guiOrder, "0");
+  const cambiado = JSON.parse(admin.peticiones[1].cuerpo);
+  assert.equal(cambiado.config.guiOrder, "0");
+  assert.equal(cambiado.trustEmail, true);
 });
 
 test("las credenciales del otro proveedor no habilitan un alta incompleta", async t => {

@@ -104,7 +104,11 @@ async function configurar() {
       enabled: true,
       linkOnly: false,
       hideOnLogin: false,
-      trustEmail: false,
+      // Apple y Google son proveedores OIDC: con Trust email, Keycloak copia el `email_verified` de su token al crear la
+      // cuenta, así que el jugador no repite una verificación que el proveedor ya hizo (y que no llega a las direcciones
+      // de retransmisión de «Ocultar mi correo»). Vincular una cuenta existente sigue pidiendo la verificación del flujo
+      // de primer ingreso. Facebook y Discord no pasan por OIDC: con Trust email, Keycloak marcaría cualquier correo.
+      trustEmail: proveedor === "apple" || proveedor === "google",
       // Los tokens de Apple se guardan para revocarlos al eliminar la cuenta, como exige Apple.
       storeToken: proveedor === "apple",
       // El jugador puede leer su token guardado; la API lo pide al ingresar con el token de acceso del jugador.
