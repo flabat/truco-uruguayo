@@ -159,7 +159,8 @@ test("dos indicaciones antes de la misma carta conservan el orden y la secuencia
     assert.equal(borrador?.secuencia, 8 + cantidad);
     const texto = new URL(borrador!.url).searchParams.get("body")!;
     assert.equal(texto.includes("A4 le dijo a A0 «Vení»"), cantidad >= 1);
-    assert.equal(texto.includes("A4 le dijo a A2 «Jugá el 4 de la muestra»"), cantidad === 2);
+    assert.equal(texto.includes("A4 le dijo a A2 «Jugá»"), cantidad === 2);
+    assert.equal(texto.includes("de la muestra»"), false);
   }
   assert.equal(await pantalla(3), null);
 });

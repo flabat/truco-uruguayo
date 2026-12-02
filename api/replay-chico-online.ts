@@ -87,7 +87,7 @@ export function decidirChicoOnline(previo: EstadoChicoOnline, entrada: unknown, 
 export function vistaChicoOnline({ motor, perfil, turnos }: EstadoChicoOnline, asiento: number, indicaciones?: readonly IndicacionPie[]) {
   if (!esAsientoOnline(asiento) || asiento >= motor.mano.reparto.manos.length) throw new RangeError("Asiento fuera de la mesa.");
   const pie = indicaciones && vistaDelPie(motor, asiento, indicaciones);
-  const comunicacion = indicaciones && { ...(pie && { pie }), indicaciones: indicacionesParaPresentar(motor, indicaciones) };
+  const comunicacion = indicaciones && { ...(pie && { pie }), indicaciones: indicacionesParaPresentar(motor, indicaciones, asiento) };
   if (perfil === "tercetos-v1") {
     return { ...comunicacion, ...vistaParaPresentar(motor, vistaTercetos(motor, asiento)),
       lance: motor.lance, historialLances: lancesParaPresentar(motor) };

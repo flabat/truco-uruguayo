@@ -524,7 +524,7 @@ test("Jugar y Mirar ubican en el mismo asiento las palabras públicas hasta la p
   const mesa = { ...mesaDe("2v2", 0), asientos: publica.asientos.map(a => ({ ...a, equipo: a.equipo as 0 | 1 })) };
   const indicaciones = [{ emisor: 2, destinatario: 0, frase: "juga", carta: "labios-derecha", vuelta: 1, indiceAccion: 0 }] as const;
   const partida = partidaDe(vistaDe(4, 0), { indicaciones });
-  const palabras = [{ asiento: 2, texto: "Ana, jugá el as bravo", indice: 0 }];
+  const palabras = [{ asiento: 2, texto: "Ana, jugá", indice: 0 }];
   assert.deepEqual(mesaDeJugador(mesa, partida, enReposo).voces, palabras);
   assert.deepEqual(mesaDeEspectador(observadaDe({ indicaciones: [...indicaciones] })).voces, palabras);
   const acciones = [{ tipo: "carta", asiento: 0, carta: "copas-04" }] as const;

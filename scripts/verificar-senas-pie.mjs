@@ -295,11 +295,15 @@ async function verificar(cantidad) {
     assert.deepEqual((await json(6, salon)).tablero.indicaciones, voy.indicaciones);
     assert.deepEqual(voy.indicaciones.at(-1), { emisor: par, destinatario: 0, frase: "voy-a-vos", vuelta: 2, indiceAccion: 5 });
   } else {
-    // El pie nombra la carta que le mostró Ana (el 4 de la muestra): la oye toda la mesa y la valida el replay.
+    // El pie le pide a Ana la carta que le mostró (el 4 de la muestra). La carta la reciben solo ellos dos:
+    // el resto de la mesa oye «Jugá» (#551). El replay la valida.
     const nombrada = await hablar(par, conCarta(2, "juga", "beso", jugadaRival.version));
     const pedida = { emisor: par, destinatario: 2, frase: "juga", carta: "beso", vuelta: 1, indiceAccion: 2 };
+    const { carta: _privada, ...oida } = pedida;
     assert.deepEqual(nombrada.indicaciones.at(-1), pedida);
-    for (const asiento of asientos) assert.deepEqual((await leer(asiento)).indicaciones.at(-1), pedida);
+    for (const asiento of asientos) {
+      assert.deepEqual((await leer(asiento)).indicaciones.at(-1), asiento === par || asiento === 2 ? pedida : oida);
+    }
     const { rows: [{ replay: conPedido }] } = await pool.query("SELECT replay FROM juego.replays_chico_v1 WHERE mesa=$1", [id]);
     assert.deepEqual(reproducirChico(conPedido, 2, conPedido.eventos.length).vista.indicaciones.at(-1), pedida);
     const fin = await json(2, ruta + "/acciones", { version: jugadaRival.version, id: randomUUID(), accion: { tipo: "mazo" } });

@@ -67,7 +67,7 @@ export function elegirIndicacionesPie(vista: VistaOnline, pie: VistaPie): Propue
   return plan;
 }
 
-/** Las palabras son públicas. Sólo la vista del asiento puede influir en su elección. */
+/** Las frases son públicas; la carta pedida sólo la conocen el pie y su destinatario. Sólo la vista del asiento puede influir en la elección. */
 export function elegirAccionConPie(vista: VistaOnline, pie: VistaPie | undefined,
   indicaciones: readonly IndicacionPie[]): AccionOnline | null {
   const habitual = elegirAccionOnline(vista);

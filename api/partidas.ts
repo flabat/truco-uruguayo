@@ -92,7 +92,7 @@ function ganador(puntos: Tanteador, meta: number) {
 }
 
 function vista(mano: ManoPublicable, formato: FormatoMesa, numero: number, version: number, asiento: Asiento, esperan: readonly number[]) {
-  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: indicacionesParaPresentar(mano.estado, mano.indicaciones),
+  const pie = mano.indicaciones && { versionSenas: versionSenasPie, indicaciones: indicacionesParaPresentar(mano.estado, mano.indicaciones, asiento),
     pie: vistaPiePrivada(mano, asiento, esperan) };
   // Mientras el pie de la computadora responde el envido, el compañero humano no tiene respuesta que elegir.
   const callar = <V extends { legales: readonly unknown[] }>(v: V): V => pie?.pie?.responde === undefined ? v : { ...v, legales: [] };

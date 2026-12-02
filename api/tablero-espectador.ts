@@ -1,4 +1,4 @@
-import type { IndicacionPie } from "@eltruco/motor/senas-pie.ts";
+import { indicacionParaAsiento, type IndicacionPie } from "@eltruco/motor/senas-pie.ts";
 import type { Vuelta, VueltaCerrada } from "@eltruco/motor/mano.ts";
 import { identidadDelLance, type AccionOnline, type EstadoOnline, type LanceArchivado, type ResumenLance,
   type VistaOnline, type VistaTercetos } from "@eltruco/motor/mesa-online.ts";
@@ -8,9 +8,13 @@ import { resumirTantos } from "@eltruco/motor/resumen-tantos.ts";
 type HechosLance = Pick<EstadoOnline, "acciones" | "cobros" | "resultado" | "indiceCobroLateral" | "comparacionFlor" | "comparacionEnvido">;
 
 /** La palabra pertenece al hueco anterior a la jugada; las comparaciones pertenecen a la jugada misma. */
-export function indicacionesParaPresentar(estado: EstadoOnline, indicaciones: readonly IndicacionPie[]) {
+/**
+ * Sin `asiento` es la versión de los espectadores. La carta pedida sólo viaja al pie y a su destinatario:
+ * el resto de la mesa recibe la frase sola.
+ */
+export function indicacionesParaPresentar(estado: EstadoOnline, indicaciones: readonly IndicacionPie[], asiento?: number) {
   const responden = estado.mano.reparto.respondenSinFlor;
-  return indicaciones.map(({ emisor, destinatario, frase, carta, vuelta, indiceAccion }) => ({
+  return indicaciones.map(i => indicacionParaAsiento(i, asiento)).map(({ emisor, destinatario, frase, carta, vuelta, indiceAccion }) => ({
     emisor, destinatario, frase, ...(carta && { carta }), vuelta, indiceAccion: anclaPublica(estado.acciones, indiceAccion, responden),
   }));
 }
