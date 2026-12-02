@@ -27,8 +27,12 @@ export function asientoBotPie(estado: EstadoOnline, humanos: readonly number[]) 
   return pieQueResponde(estado, humanos) ?? asientoBotTercetos(estado, humanos);
 }
 
-/** Sólo se espera cuando la siguiente decisión real del bot es una carta. Los cantos siguen su curso. */
-export function esperaDelPie(mano: ManoPublicable, humanos: readonly number[], accion?: AccionOnline): Asiento | undefined {
+/**
+ * Sólo se espera cuando la siguiente decisión anticipada del bot es una carta. Los cantos siguen su curso.
+ * La vista, el programador y el trabajador usan esta misma anticipación: un actor aprendido muestrea su jugada recién en su
+ * turno, y si la espera dependiera de esa muestra la computadora podría esperar una indicación que la vista no pide.
+ */
+export function esperaDelPie(mano: ManoPublicable, humanos: readonly number[]): Asiento | undefined {
   if (!mano.indicaciones || !humanos.length) return;
   const { estado, indicaciones } = mano;
   const asiento = asientoBotPie(estado, humanos);
@@ -37,9 +41,12 @@ export function esperaDelPie(mano: ManoPublicable, humanos: readonly number[], a
   if (!companero || companero.pie === asiento || !humanos.includes(companero.pie)) return;
   const pie = vistaDelPie(estado, companero.pie, destinosAtendidos(mano));
   if (!pie?.opciones.some(o => o.destinatario === asiento)) return;
-  const jugada = accion ?? elegirAccionPoliticaPie(politicaParaAnticipar(mano.politicaPie), vistaOnline(estado, asiento), companero, indicaciones);
+  const jugada = elegirAccionPoliticaPie(politicaParaAnticipar(mano.politicaPie), vistaOnline(estado, asiento), companero, indicaciones);
   return jugada?.tipo === "carta" ? asiento : undefined;
 }
+
+/** El turno de la computadora queda en `infinity` hasta la indicación del pie humano que muestra `esperando`. */
+export const turnoEstacionado = (mano: ManoPublicable, esperan: readonly number[]) => esperaDelPie(mano, esperan) !== undefined;
 
 /** El pie humano cuya indicación espera la computadora antes de su carta; `undefined` si nadie espera. */
 export function pieEsperado(mano: ManoPublicable, humanos: readonly number[]): Asiento | undefined {
@@ -64,7 +71,7 @@ export async function programarBotPie(db: PoolClient, mesa: string, mano: ManoPu
     await db.query("DELETE FROM juego.turnos_bot WHERE mesa=$1", [mesa]);
     return;
   }
-  const disponible = esperaDelPie(mano, esperan) === undefined ? "-infinity" : "infinity";
+  const disponible = turnoEstacionado(mano, esperan) ? "infinity" : "-infinity";
   await db.query(`INSERT INTO juego.turnos_bot (mesa, disponible_desde) VALUES ($1, $2)
     ON CONFLICT (mesa) DO UPDATE SET disponible_desde=EXCLUDED.disponible_desde`, [mesa, disponible]);
 }

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { guardarAcciones, jugarComputadoras, leerAccion, restaurar, turnosDeEquipo, type Registro } from "../../api/turnos.ts";
-import { asientoBotPie, confirmarJugadaPieDB, esperaDelPie, vistaPiePrivada } from "../../api/partidas-pie.ts";
+import { asientoBotPie, confirmarJugadaPieDB, esperaDelPie, turnoEstacionado, vistaPiePrivada } from "../../api/partidas-pie.ts";
 import { versionSenasPie, type IndicacionPie } from "@eltruco/motor/senas-pie.ts";
 import { hasSignals, signalVersionFor, supportedFormats } from "../../training/contracts/index.ts";
-import { aplicarOnline, iniciarOnline, marcadorOnline, vistaOnline, type RepartoOnline } from "@eltruco/motor/mesa-online.ts";
+import { aplicarOnline, iniciarOnline, marcadorOnline, repartirOnline, vistaOnline, type RepartoOnline } from "@eltruco/motor/mesa-online.ts";
 import { dueloFlor } from "../fixtures/duelo-mazo.ts";
 
 const parejas: RepartoOnline = {versionReparto: "online-1", mano: 0, dador: 3, muestra: "oros-01", manos: [
@@ -100,6 +100,26 @@ test("solo la computadora que va a tirar una carta espera una decisión de su pi
   const tercetos: RepartoOnline = { ...reparto, versionReparto: "online-2", dador: 5,
     manos: [...reparto.manos, ["espadas-06", "oros-07", "bastos-02"], ["copas-02", "copas-03", "copas-04"]] };
   assert.equal(esperaDelPie({ ...mano, estado: iniciarOnline(tercetos, [0, 0], 50, 2) }, [4]), undefined);
+});
+
+test("la computadora sólo estaciona su turno cuando la vista del pie humano muestra que espera", () => {
+  const aprendida = "a".repeat(64);
+  const reparto: RepartoOnline = { ...parejas, reglaFlor: "inmediata-v2", manos: [
+    ["oros-02", "bastos-06", "espadas-10"], ["copas-05", "bastos-07", "oros-06"],
+    ["oros-12", "bastos-03", "espadas-07"], ["espadas-03", "copas-07", "bastos-04"],
+  ] };
+  // La política clásica anticipa un canto aunque el actor aprendido pueda muestrear la carta: no hay que esperar.
+  const canto = { estado: iniciarOnline(reparto), turnos: [], indicaciones: [], politicaPie: aprendida };
+  assert.ok(vistaOnline(canto.estado, 0).legales.includes("carta"));
+  assert.equal(vistaPiePrivada(canto, 2, [2])?.esperando, undefined);
+  assert.equal(turnoEstacionado(canto, [2]), false);
+  for (let i = 0; i < 300; i++) {
+    const mano = { estado: iniciarOnline(repartirOnline(4)), turnos: [], indicaciones: [], politicaPie: aprendida };
+    for (const humano of [0, 1, 2, 3]) {
+      const esperando = [0, 1, 2, 3].some(asiento => vistaPiePrivada(mano, asiento as 0, [humano])?.esperando !== undefined);
+      assert.equal(turnoEstacionado(mano, [humano]), esperando);
+    }
+  }
 });
 
 test("ante el envido del rival responde el pie de la computadora y el compañero humano espera su palabra", async () => {

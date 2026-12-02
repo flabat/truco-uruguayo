@@ -9,7 +9,7 @@ import { signalRules } from "../training/signals/index.ts";
 import { accionesPie, observacionPie, politicaPie } from "@eltruco/motor/bot-pie.ts";
 import { cargarPoliticaPie, decidirPie, esPin } from "./politica-pie.ts";
 import { versionSenasPie, vistaDelPie } from "@eltruco/motor/senas-pie.ts";
-import { asientoBotPie, confirmarJugadaPieDB, esperaDelPie } from "./partidas-pie.ts";
+import { asientoBotPie, confirmarJugadaPieDB, turnoEstacionado } from "./partidas-pie.ts";
 import { elegirAccionTercetos } from "@eltruco/motor/bot-tercetos.ts";
 import { asientoBotTercetos, confirmarTurnoTercetosDB, restaurarTercetosDB, type RegistroTercetos } from "./partidas-tercetos.ts";
 import { formatoMesa, politicaTercetos } from "./mesas.ts";
@@ -66,7 +66,7 @@ async function decidirTurno(db: Pool | PoolClient, fila: Fila, servicio: Inferen
     if (!accion) throw new Error("La computadora al pie no encontró una acción legal.");
     const bot: DecisionBotV1 = { solicitada: fila.politica, aplicada: fila.politica, observacion: observacionPie,
       acciones: accionesPie, latenciaMs: performance.now() - inicio };
-    return { asiento, bot, espera: (esperan: Asiento[]) => esperaDelPie(mano, esperan, accion) !== undefined,
+    return { asiento, bot, espera: (esperan: Asiento[]) => turnoEstacionado(mano, esperan),
       actorActual: (esperan: Asiento[]) => asientoBotPie(mano.estado, esperan),
       aplicar: (db: PoolClient, actual: Snapshot) => confirmarJugadaPieDB(db, fila, mano, accion, actual.esperan, bot) };
   }
