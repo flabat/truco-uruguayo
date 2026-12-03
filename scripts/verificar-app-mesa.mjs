@@ -681,7 +681,7 @@ async function probarAudioDelVisor() {
       headers: { Date: new Date(resumen.ultimaActividad).toUTCString() }, json: { mesas: [resumen] },
     }));
     await p.route("**" + ruta, r => r.fulfill({ json: { ...resumen, asientos, estado: "en-juego",
-      vozDisponible: false, tablero: tableroEspectador(estado) } }));
+      tablero: tableroEspectador(estado) } }));
 
     await registrarAudio(p);
     await p.goto("/jugar/");

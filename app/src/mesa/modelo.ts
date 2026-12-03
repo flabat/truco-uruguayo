@@ -542,7 +542,6 @@ export interface MesaObservada extends ResumenMesa {
   asientos: { asiento: number; equipo: number; tipo: "humano" | "computadora"; nombre: string }[];
   estado: "en-juego" | "terminada" | "interrumpida";
   cierreChico?: { ganador: 0 | 1; salida?: { asiento: number; motivo: "abandonada" | "desconectada" } };
-  vozDisponible?: boolean;
   versionReglas?: number;
   politica?: string;
   edicionModelo?: { nombre: string; publicado?: string };

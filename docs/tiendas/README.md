@@ -28,7 +28,7 @@ Las respuestas de privacidad de las dos tiendas salen de esta lista. Si cambia l
 
 | Dato | De dónde sale | Para qué | ¿Se vincula al jugador? |
 | --- | --- | --- | --- |
-| Correo | Proveedor de ingreso (Google, Discord, Apple) o registro con contraseña; lo guarda Keycloak | Ingreso y recuperación de la cuenta | Sí |
+| Correo | Proveedor de ingreso (Google, Apple) o registro con contraseña; lo guarda Keycloak | Ingreso y recuperación de la cuenta | Sí |
 | Nombre visible | Proveedor de ingreso o el jugador | Mostrarlo a los demás jugadores de la mesa | Sí |
 | ID de jugador y referencia de la cuenta | La API | Reconocer al jugador entre visitas | Sí |
 | Partidas: asientos, repartos, jugadas, tantos, resultado | La API | Continuar partidas e historial | Sí |

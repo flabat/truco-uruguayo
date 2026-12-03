@@ -32,5 +32,6 @@ test("la política de privacidad explica la voz de la mesa: quién escucha, que 
   await expect(voz).toContainText("no lo graba");
   await expect(voz).toContainText("tu dirección IP llega solo al servidor de El Truco");
   await expect(voz).toContainText("quién está en la voz");
-  await expect(page.locator("main")).toContainText("Si abrís la comunidad o un canal de voz de Discord");
+  // Discord se retiró (#558): ni el ingreso, ni la voz, ni la comunidad lo usan.
+  await expect(page.locator("main")).not.toContainText("Discord");
 });

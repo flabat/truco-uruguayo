@@ -12,7 +12,7 @@ Límites de Play Console entre paréntesis, en caracteres.
 
 **Descripción completa** (4000): la misma de la [ficha de App Store](app-store.md#información-de-la-app), cambiando la última línea por:
 
-> Sin publicidad y sin compras. Ingresás con Google, Discord o con tu correo.
+> Sin publicidad y sin compras. Ingresás con Google o con tu correo.
 
 Play no pide Sign in with Apple. Si la pantalla de ingreso lo muestra también en Android, dejar la línea igual que en App Store.
 

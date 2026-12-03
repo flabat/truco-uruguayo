@@ -6,17 +6,14 @@ import { versionSenasPie } from "@eltruco/motor/senas-pie.ts";
 import { tableroEspectador, tercetosEspectador } from "./tablero-espectador.ts";
 import { restaurarTercetosDB, type RegistroTercetos } from "./partidas-tercetos.ts";
 import { jugadorDeSesion } from "./auth.ts";
-import { origenValido } from "./sesion.ts";
-import { ErrorPeticion, responderJson } from "./http.ts";
-import { FalloDiscord } from "./discord.ts";
-import type { crearVoz } from "./voz-discord.ts";
-import { disponibleParaMirar, disponibleParaVoz } from "./publicacion-mesa.ts";
+import { responderJson } from "./http.ts";
+import { disponibleParaMirar } from "./publicacion-mesa.ts";
 import { formatoMesa } from "./mesas.ts";
 import { claveDeMesa, edicionDeMesa } from "@eltruco/cliente/modelos.ts";
 import { restaurar, type Registro } from "./turnos.ts";
 
 const directorio = "/api/salon/mesas";
-const detalle = /^\/api\/salon\/mesas\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(\/voz)?$/i;
+const detalle = /^\/api\/salon\/mesas\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
 interface Fila {
   id: string;
@@ -38,7 +35,6 @@ type FilaDetalle = Fila & {
   motivo_salida: "abandonada" | "desconectada" | null;
   version: number;
   politica: string;
-  admite_voz: boolean;
   nombre_modelo: string | null;
   fecha_modelo: string | null;
 } & ({ modo: "1v1" | "2v2"; registro: Registro } | { modo: "3v3"; registro: RegistroTercetos });
@@ -93,7 +89,7 @@ function responderVista(req: IncomingMessage, res: ServerResponse, vista: object
   res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ...vista, versionPublica }));
 }
 
-export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: ReturnType<typeof crearVoz>) {
+export function crearSalon(pool: Pool, habilitado: boolean, web: URL) {
   // Compartir solo el tablero neutral. Autorización, visibilidad, frescura y cierre
   // se leen de nuevo aun cuando el cliente tenga un ETag o la versión siga en memoria.
   const tableros = new Map<string, { version: number; numero: number; palabras?: number; posicion: ReturnType<typeof posicionPublica> }>();
@@ -105,10 +101,8 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
     const modoAdmitido = vistaAmpliada
       ? "m.modo IN ('1v1','2v2','3v3')" : "m.modo IN ('1v1','2v2')";
     const destino = detalle.exec(ruta);
-    const pideVoz = Boolean(destino?.[2]);
-    const metodo = pideVoz ? "POST" : "GET";
-    if (req.method !== metodo) {
-      res.setHeader("Allow", metodo);
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
       return responderJson(res, 405, { error: "Método no permitido." });
     }
     if (!await jugadorDeSesion(pool, req)) return responderJson(res, 401, { error: "Ingresá para mirar una mesa." });
@@ -123,22 +117,8 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
     }
     const id = destino?.[1];
     if (!id) return ausente();
-    if (pideVoz) {
-      if (!origenValido(req, web)) return responderJson(res, 403, { error: "El origen no corresponde al juego." });
-      const { rows: [mesa] } = await pool.query<Pick<Fila, "modo">>(
-        `SELECT m.modo FROM juego.mesas m WHERE m.id=$1 AND ${modoAdmitido} AND ${disponibleParaVoz}`, [id]);
-      if (!mesa) return ausente();
-      if (!voz) return responderJson(res, 503, { error: "La voz con Discord está desactivada." });
-      try {
-        return responderJson(res, 200, await voz.abrir(id, mesa.modo, true));
-      } catch (error) {
-        if (!(error instanceof ErrorPeticion)) throw error;
-        if (error instanceof FalloDiscord && error.espera) res.setHeader("Retry-After", String(error.espera));
-        return responderJson(res, error.status, { error: error.message });
-      }
-    }
     const { rows: [fila] } = await pool.query<FilaDetalle>(`
-      SELECT ${columnas}, h.registro, h.version, m.politica, (${disponibleParaVoz}) AS admite_voz,
+      SELECT ${columnas}, h.registro, h.version, m.politica,
         (c.evento->>'ganador')::integer AS ganador, (s.evento->>'asiento')::integer AS asiento_salida,
         s.evento->>'motivo' AS motivo_salida,
         p.nombre AS nombre_modelo, to_char(p.publicada_el, 'YYYY-MM-DD') AS fecha_modelo
@@ -171,7 +151,7 @@ export function crearSalon(pool: Pool, habilitado: boolean, web: URL, voz?: Retu
       versionReglas: fila.registro.version_reglas, politica: fila.politica,
       edicionModelo: edicionDeMesa(fila.politica, claveDeMesa(mesa.formato, fila.version_senas === versionSenasPie),
         fila.nombre_modelo, fila.fecha_modelo),
-      vozDisponible: Boolean(voz && fila.admite_voz), ...actual.posicion,
+      ...actual.posicion,
     });
   };
 }

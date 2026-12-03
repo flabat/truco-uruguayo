@@ -88,7 +88,7 @@ async function verificarOrdenYClaveLocal(viewport, locale) {
     await expect(page.locator("#kc-login")).toBeVisible();
   } else {
     await expect(introduccion).toContainText(locale === "es" ? "crear tu jugador" : "join the game");
-    for (const nombre of ["Google", "Facebook", "Discord", "Apple"].filter(nombre => habilitados.includes(nombre.toLowerCase()))) {
+    for (const nombre of ["Google", "Facebook", "Apple"].filter(nombre => habilitados.includes(nombre.toLowerCase()))) {
       const boton = page.locator("#social-" + nombre.toLowerCase());
       const etiqueta = (locale === "es" ? "Continuar con " : "Continue with ") + nombre;
       await expect(boton).toHaveText(etiqueta);
@@ -145,10 +145,10 @@ try {
   const page = await browser.newPage();
   await page.goto(ingreso);
   const issuer = new URL("/realms/mesa-local/", page.url());
+  await expect(page.locator("#social-discord")).toHaveCount(0); // El ingreso con Discord se retiró (#558).
   for (const [proveedor, dominio, clientId] of [
     ["google", "accounts.google.com", process.env.GOOGLE_CLIENT_ID],
     ["facebook", "graph.facebook.com", process.env.FACEBOOK_APP_ID],
-    ["discord", "discord.com", process.env.DISCORD_CLIENT_ID],
     ["apple", "appleid.apple.com", process.env.APPLE_CLIENT_ID],
   ]) {
     const boton = page.locator("#social-" + proveedor);
@@ -169,10 +169,6 @@ try {
       assert.equal(destino.searchParams.get("response_mode"), "form_post");
       const alcances = destino.searchParams.get("scope").split(" ");
       assert.ok(alcances.includes("name") && alcances.includes("email"), alcances.join(" "));
-    }
-    if (proveedor === "discord") {
-      assert.equal(destino.searchParams.get("prompt"), "consent");
-      assert.equal(destino.searchParams.get("scope"), "identify email");
     }
     assert.equal(destino.searchParams.get("redirect_uri"), new URL("broker/" + proveedor + "/endpoint", issuer).href);
     assert.ok(destino.searchParams.get("state"));

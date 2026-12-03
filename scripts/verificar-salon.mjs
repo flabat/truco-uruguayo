@@ -54,7 +54,7 @@ async function repartir(id, humanos) {
 }
 async function huella(id) {
   const valores = [];
-  for (const tabla of ["mesas","asientos","manos","comandos","turnos_bot","inferencias","eventos_chico","replays_chico","voz_discord"]) {
+  for (const tabla of ["mesas","asientos","manos","comandos","turnos_bot","inferencias","eventos_chico","replays_chico"]) {
     const clave = tabla === "mesas" ? "id" : "mesa";
     const { rows } = await pool.query(`SELECT xmin::text AS revision, to_jsonb(t) AS fila FROM juego.${tabla} t WHERE ${clave}=$1 ORDER BY to_jsonb(t)::text`, [id]);
     valores.push(rows);
@@ -152,7 +152,7 @@ try {
   assert.ok(!listaEnPausa.datos.mesas.some(m => m.id === id));
   const quieta = await ok(id, lector);
   assert.equal(quieta.datos.estado, "en-juego");
-  assert.equal(quieta.datos.vozDisponible, false);
+  assert.ok(!Object.hasOwn(quieta.datos, "vozDisponible")); // La voz por Discord se retiró (#558).
   assert.deepEqual(quieta.datos.tablero, vista.datos.tablero);
   assert.equal((await leer(id, lector, quieta.tag)).status, 304);
   assert.equal((await leer("", lector, listaEnPausa.tag)).status, 304);
@@ -186,7 +186,7 @@ try {
   assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === expo.id));
   const expoQuieto = (await ok(expo.id, lector)).datos;
   assert.equal(expoQuieto.estado, "en-juego");
-  assert.equal(expoQuieto.vozDisponible, false);
+  assert.ok(!Object.hasOwn(expoQuieto, "vozDisponible"));
   await pool.query("UPDATE juego.mesas SET ultimo_hecho_publico=now(), fallos_exhibicion=1 WHERE id=$1", [expo.id]);
   assert.ok(!(await ok("", lector)).datos.mesas.some(m => m.id === expo.id));
   assert.deepEqual((await ok(expo.id, lector)).datos.tablero, expoQuieto.tablero);

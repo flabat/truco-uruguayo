@@ -158,7 +158,7 @@ function MesaActiva({ id }: { id: string }) {
   const extra = {
     mano: <HojaMano datos={datos} reportar={reportar} />,
     tantos: <HojaTantos datos={datos} />,
-    voz: <HojaVoz ruta={ruta} disponible={mesa.vozDisponible === true} asientosDeVoz={visible.asientos} miAsiento={mesa.miAsiento} />,
+    voz: <HojaVoz asientosDeVoz={visible.asientos} miAsiento={mesa.miAsiento} />,
     mas: (
       <HojaMas versionReglas={mesa.versionReglas} politica={mesa.politica} nombreModelo={mesa.edicionModelo?.nombre}
         preferencias={preferencias} cambiar={cambiar} reducirMovimiento={reducirMovimiento} salir={salirAlSalon}

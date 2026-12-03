@@ -26,7 +26,6 @@
     "check:production": "python3 scripts/cola-pila.py bash scripts/verificar-produccion.sh",
     "check:stack": "python3 scripts/cola-pila.py bash scripts/verificar-stack.sh",
     "auth:google": "bash scripts/ingreso-social-local.sh google",
-    "auth:discord": "bash scripts/ingreso-social-local.sh discord",
     "auth:facebook": "bash scripts/ingreso-social-local.sh facebook",
     "auth:apple": "bash scripts/ingreso-social-local.sh apple",
     "auth:api": "bash scripts/cliente-api-local.sh",

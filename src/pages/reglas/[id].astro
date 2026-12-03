@@ -4,7 +4,6 @@ import EjemploDelRey from "../../components/EjemploDelRey.astro";
 import MetaDeSeis from "../../components/MetaDeSeis.astro";
 import Icon from "../../components/Icon.astro";
 import RuleTable from "../../components/RuleTable.astro";
-import { discordComunidad } from "../../lib/comunidad";
 import {
   appendices,
   appendix,
@@ -148,7 +147,7 @@ const datos = {
         </a>
         <p>
           {edition.edicion} · revisada el <time datetime={edition.fecha}>{edition.fecha}</time> ·{" "}
-          <a href={discordComunidad}>Reportar un error</a>
+          <a href={"mailto:flabat@flabat.com?subject=" + encodeURIComponent("Error en «" + rule.title + "»")}>Reportar un error</a>
         </p>
       </footer>
       <nav class="chapter-pager" aria-label="Recorrido del manual">

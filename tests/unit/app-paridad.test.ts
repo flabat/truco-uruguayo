@@ -2,10 +2,7 @@
 // conteos anónimos y el aviso de la comunidad.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Guardado } from "../../app/src/ingreso/almacen.ts";
 import { crearAvisosDeRed, type EstadoDeLaApp, type Ventana } from "../../app/src/salon/avisos-red.ts";
-import { discordComunidad as delSitio } from "../../src/lib/comunidad.ts";
-import { crearAvisoDeComunidad, discordComunidad } from "../../app/src/salon/comunidad.ts";
 import { consultaDe, destinoDeEnlace, destinoPendiente, rutaDe } from "../../app/src/salon/enlaces.ts";
 import { crearContador } from "../../app/src/salon/eventos.ts";
 import { textoVisibilidad } from "../../app/src/salon/mesa-nueva.ts";
@@ -82,41 +79,17 @@ test("los conteos anónimos van a /eventos/ solo en la web y sin datos del jugad
   const pedir = async (ruta: string, opciones: RequestInit) => { pedidos.push({ ruta, opciones }); };
   crearContador({ web: true, pedir })("compartir-mesa");
   crearContador({ web: true, pedir })("ingreso-mesa");
-  crearContador({ web: false, pedir })("discord");
+  crearContador({ web: false, pedir })("compartir-mesa");
   assert.deepEqual(pedidos.map(p => p.ruta), ["/eventos/compartir-mesa.txt", "/eventos/ingreso-mesa.txt"]);
   assert.equal(pedidos[0].opciones.referrerPolicy, "no-referrer");
   assert.equal(pedidos[0].opciones.cache, "no-store");
   // Un conteo que falla no rompe nada.
-  crearContador({ web: true, pedir: async () => { throw new Error("sin red"); } })("discord");
-  crearContador({ web: true, pedir: () => { throw new Error("sin fetch"); } })("discord");
-  crearContador({ web: true })("discord");
-});
-
-test("el aviso de la comunidad se oculta por jugador con la clave de /jugar/", async () => {
-  const datos = new Map<string, string>();
-  const guardado: Guardado = {
-    leer: async clave => datos.get(clave) ?? null,
-    guardar: async (clave, valor) => { datos.set(clave, valor); },
-    borrar: async clave => { datos.delete(clave); },
-  };
-  const aviso = crearAvisoDeComunidad(guardado);
-  assert.equal(await aviso.visible("j1"), true);
-  await aviso.ocultar("j1");
-  assert.equal(datos.get("truco.comunidad.oculta.j1"), "1");
-  assert.equal(await aviso.visible("j1"), false);
-  assert.equal(await aviso.visible("j2"), true);
-  const roto: Guardado = {
-    leer: async () => { throw new Error("sin almacenamiento"); },
-    guardar: async () => { throw new Error("sin almacenamiento"); },
-    borrar: async () => {},
-  };
-  assert.equal(await crearAvisoDeComunidad(roto).visible("j1"), true);
-  await crearAvisoDeComunidad(roto).ocultar("j1");
-  assert.equal(discordComunidad, delSitio);
+  crearContador({ web: true, pedir: async () => { throw new Error("sin red"); } })("compartir-mesa");
+  crearContador({ web: true, pedir: () => { throw new Error("sin fetch"); } })("compartir-mesa");
+  crearContador({ web: true })("compartir-mesa");
 });
 
 test("la visibilidad de la mesa dice lo mismo que /jugar/", () => {
-  assert.equal(textoVisibilidad(true),
-    "Mesa pública. Quienes ingresen al salón pueden ver las jugadas y, si la voz está habilitada, entrar al Discord de esta mesa.");
+  assert.equal(textoVisibilidad(true), "Mesa pública. Quienes ingresen al salón pueden ver las jugadas.");
   assert.equal(textoVisibilidad(false), "Mesa privada por invitación.");
 });
