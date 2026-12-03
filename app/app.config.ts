@@ -5,6 +5,21 @@
 // ejemplo en un checkout sin historia.
 import { execFileSync } from "node:child_process";
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { AndroidConfig, withAndroidManifest } from "expo/config-plugins";
+
+// El WebRTC de LiveKit trae un servicio en primer plano para compartir la pantalla. La voz de la mesa no lo usa, y
+// Google Play pide justificar cada tipo de servicio que declara la app: queda afuera del manifiesto final.
+const PROYECCION_DE_PANTALLA = "io.livekit.reactnative.webrtc.MediaProjectionService";
+
+export function quitarProyeccionDePantalla(manifiesto: AndroidConfig.Manifest.AndroidManifest): AndroidConfig.Manifest.AndroidManifest {
+  manifiesto.manifest.$["xmlns:tools"] ??= "http://schemas.android.com/tools";
+  const aplicacion = AndroidConfig.Manifest.getMainApplicationOrThrow(manifiesto);
+  aplicacion.service = [
+    ...(aplicacion.service ?? []).filter(s => s.$["android:name"] !== PROYECCION_DE_PANTALLA),
+    { $: { "android:name": PROYECCION_DE_PANTALLA, "tools:node": "remove" } },
+  ];
+  return manifiesto;
+}
 
 export function numeroDeBuild(entorno: NodeJS.ProcessEnv = process.env, git: () => string = commitsDelRepositorio): number {
   const fijo = entorno.TRUCO_BUILD?.trim();
@@ -31,9 +46,13 @@ function commitsDelRepositorio(): string {
 
 export default function configuracion({ config }: ConfigContext): ExpoConfig {
   const build = numeroDeBuild();
-  return {
+  const completa: ExpoConfig = {
     ...(config as ExpoConfig),
     ios: { ...config.ios, buildNumber: String(build) },
     android: { ...config.android, versionCode: build },
   };
+  return withAndroidManifest(completa, mod => {
+    quitarProyeccionDePantalla(mod.modResults);
+    return mod;
+  });
 }
