@@ -3,7 +3,7 @@
 // la mira desde el salón y las computadoras completan la mesa. También: volver a la mesa, los enlaces
 // ?mesa= y ?mirar=, los viejos /app/… y /volver/?mesa=, la precarga de las cartas y un duelo con computadoras en escritorio.
 // Además, lo que la app suma para no perder nada de la pantalla anterior (#403): ?crear=1, los conteos de
-// /eventos/, el aviso de la comunidad, el enlace a «Mis partidas» y el aviso sin red.
+// /eventos/, el enlace a «Mis partidas» y el aviso sin red. El aviso de la comunidad de Discord se retiró (#558).
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -166,20 +166,20 @@ async function probarParejas() {
   await diego.goto(`/jugar/sala/${id}`);
   await diego.waitForURL(`/jugar/mesa?id=${id}`, espera);
   // Los enlaces ya compartidos llegan a la misma pantalla: la dirección de prueba /app/… y el regreso
-  // de Discord /volver/?mesa=, que sienta a quien juega y abre la mesa para mirar a quien no.
+  // /volver/?mesa= que usaban los canales de Discord, que sienta a quien juega y abre la mesa para mirar a quien no.
   await diego.goto(`/app/?mesa=${id}`);
   await diego.waitForURL(`/jugar/mesa?id=${id}`, espera);
   await diego.goto(`/volver/?mesa=${id}`);
   await diego.waitForURL(`/jugar/mesa?id=${id}`, espera);
   await clara.goto(`/app/mirar/${id}`);
   await clara.waitForURL(`/jugar/mirar/${id}`, espera);
-  const desdeDiscord = await pagina();
-  await desdeDiscord.goto(`/volver/?mesa=${id}`);
-  assert.equal(new URL(desdeDiscord.url()).pathname, "/jugar/");
-  await ingresar(desdeDiscord, "clara", "Volvé a tu mesa");
-  await desdeDiscord.waitForURL(`/jugar/mirar/${id}`, espera);
-  await expect(desdeDiscord.getByText("👁 Mirando")).toBeVisible(espera);
-  await Promise.all([eva, diego, clara, desdeDiscord].map(p => p.context().close()));
+  const desdeVolver = await pagina();
+  await desdeVolver.goto(`/volver/?mesa=${id}`);
+  assert.equal(new URL(desdeVolver.url()).pathname, "/jugar/");
+  await ingresar(desdeVolver, "clara", "Volvé a tu mesa");
+  await desdeVolver.waitForURL(`/jugar/mirar/${id}`, espera);
+  await expect(desdeVolver.getByText("👁 Mirando")).toBeVisible(espera);
+  await Promise.all([eva, diego, clara, desdeVolver].map(p => p.context().close()));
   return id;
 }
 
@@ -258,15 +258,8 @@ async function probarParidadConJugar() {
   await expect(titulo(eva, "Crear una mesa")).toBeVisible(espera);
   await eva.goto("/jugar/");
   await expect(titulo(eva, "Mesas en juego")).toBeVisible(espera);
-  // El aviso de la comunidad, como en /jugar/: «Ahora no» lo oculta para este jugador.
-  const comunidad = eva.getByRole("region", { name: "Comunidad de Discord" });
-  await expect(comunidad).toBeVisible();
-  await expect(boton(eva, "Unirme al Discord ↗")).toBeVisible();
-  await comunidad.getByText("Ahora no", { exact: true }).click();
-  await expect(comunidad).toHaveCount(0);
-  await eva.reload();
-  await expect(titulo(eva, "Mesas en juego")).toBeVisible(espera);
-  await expect(comunidad).toHaveCount(0);
+  // El aviso de la comunidad de Discord se retiró (#558).
+  await expect(eva.getByRole("region", { name: "Comunidad de Discord" })).toHaveCount(0);
   // «Mis partidas» sigue en el perfil del sitio.
   await eva.getByText("Tu perfil", { exact: true }).click();
   await expect(titulo(eva, "Tu perfil")).toBeVisible(espera);

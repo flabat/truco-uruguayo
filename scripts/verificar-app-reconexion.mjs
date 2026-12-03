@@ -94,8 +94,6 @@ try {
     await boton(p, "Ingresar").click();
     await ingresarDesdeIdentidad(p, usuario);
     await expect(boton(p, "Ocupar mi asiento")).toBeVisible(espera);
-    // Una invitación no muestra el aviso de la comunidad.
-    await expect(p.getByRole("region", { name: "Comunidad de Discord" })).toHaveCount(0);
     await boton(p, "Ocupar mi asiento").click();
     await p.waitForURL(/\/jugar\/(sala|mesa)/, espera);
     await expect.poll(() => p.eventos.filter(u => u.includes("ingreso-mesa"))).toHaveLength(1);

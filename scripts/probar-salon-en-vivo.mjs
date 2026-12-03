@@ -46,18 +46,18 @@ export async function probarSalonEnVivo(pagina) {
       const crear = p.getByRole("button", { name: "Crear mesa", exact: true });
       const propias = p.getByRole("region", { name: "Mis mesas" });
       const mirar = p.getByRole("region", { name: "Mirar en vivo" });
-      const comunidad = p.getByRole("region", { name: "Comunidad de Discord" });
       await expect(crear).toBeInViewport();
       await expect(p.getByText("Hola, Sol", { exact: true })).toBeVisible();
       await expect(p.getByRole("link", { name: "Tu perfil" })).toBeVisible();
       await expect(mirar.getByRole("heading", { level: 2, name: "Mirar en vivo" })).toBeVisible();
       await expect(mirar.getByText("Entrá como espectador y seguí la partida en vivo")).toBeVisible();
       await expect(mirar.getByRole("status")).toHaveText("Buscando mesas…");
-      await expect(comunidad.getByRole("link", { name: "Ahora no" })).toBeVisible();
-      const [h, c, m, v, d] = await Promise.all([titulo, crear, propias, mirar, comunidad].map(l => l.boundingBox()));
+      // El salón ya no muestra el aviso de la comunidad de Discord, que se retiró (#558).
+      await expect(p.getByRole("region", { name: "Comunidad de Discord" })).toHaveCount(0);
+      const [h, c, m, v] = await Promise.all([titulo, crear, propias, mirar].map(l => l.boundingBox()));
       if (width === 360) assert.ok(c.y >= h.y + h.height, "Crear queda debajo del título");
       else assert.ok(c.x >= h.x + h.width && c.y < h.y + h.height, "Crear queda junto al título");
-      assert.ok(c.y + c.height <= m.y && m.y + m.height <= v.y && v.y + v.height <= d.y);
+      assert.ok(c.y + c.height <= m.y && m.y + m.height <= v.y);
 
       directorio = "vacio";
       completarCarga();
